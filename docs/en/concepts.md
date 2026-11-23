@@ -91,12 +91,12 @@ SwallowKit provides two CLI interfaces:
 
 ::: code-group
 ```bash [npm]
-npx swallowkit@beta init my-app
+npx swallowkit init my-app
 npx swallowkit scaffold todo
 npx swallowkit dev
 ```
 ```bash [pnpm]
-pnpm dlx swallowkit@beta init my-app
+pnpm dlx swallowkit init my-app
 pnpm exec swallowkit scaffold todo
 pnpm exec swallowkit dev
 ```

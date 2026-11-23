@@ -35,7 +35,7 @@ SwallowKit プロジェクトの Azure リソースをプロビジョニング�
 ### 1. プロジェクト初期化
 
 ```bash
-npx swallowkit@beta init my-app
+npx swallowkit init my-app
 cd my-app
 ```
 

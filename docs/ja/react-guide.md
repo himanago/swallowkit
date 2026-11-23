@@ -18,10 +18,10 @@ Next.js のランタイムは不要です。新規 init に適用する既定値
 init の対話プロンプトで **Next.js** または **React** を選びます。非対話環境では次のように指定します。
 
 ```sh
-npx swallowkit@beta init my-app --frontend react --package-manager npm --cicd github --backend-language typescript --cosmos-db-mode freetier --vnet none --swa-plan free
+npx swallowkit init my-app --frontend react --package-manager npm --cicd github --backend-language typescript --cosmos-db-mode freetier --vnet none --swa-plan free
 ```
 
-pnpm の場合は `pnpm dlx swallowkit@beta init ... --package-manager pnpm` を使い、
+pnpm の場合は `pnpm dlx swallowkit init ... --package-manager pnpm` を使い、
 作成したプロジェクト内では `pnpm exec swallowkit ...` を実行します。
 バックエンド言語は引き続き `typescript`、`csharp`、`python` から選べます。
 マネージド BFF は常に TypeScript です。`--next-version` は Next.js 選択時だけ使われます。

@@ -4,7 +4,7 @@ Use Node.js 22.14+ and pnpm 11/12 or npm 10+. CI for apps deployed to SWA uses N
 
 | Operation | pnpm | npm |
 | --- | --- | --- |
-| Bootstrap | `pnpm dlx swallowkit@beta init my-app` | `npx swallowkit@beta init my-app` |
+| Bootstrap | `pnpm dlx swallowkit init my-app` | `npx swallowkit init my-app` |
 | Model | `pnpm exec swallowkit create-model todo` | `npx swallowkit create-model todo` |
 | Scaffold | `pnpm exec swallowkit scaffold todo` | `npx swallowkit scaffold todo` |
 | Development | `pnpm exec swallowkit dev` | `npx swallowkit dev` |
@@ -18,7 +18,7 @@ Run project commands after `cd my-app`. The project pins SwallowKit to the versi
 
 The root install includes `shared/` and, for TypeScript backends, `functions/`. Commit only the selected lockfile. pnpm projects have `pnpm-workspace.yaml`; npm projects have npm workspaces and `package-lock.json`. Functions CI uses the selected manager and frozen root installation. Next.js SWA deployment is an exception: its npm/Oryx tooling requires an npm-compatible CI checkout, described below. React SWA deployment uses prebuilt artifacts instead. Generated `devEngines.packageManager` uses a supported range, with pnpm recording its selected version in the lockfile; patch versions are not hardcoded. See the [pnpm 11 release specification](https://github.com/pnpm/pnpm.io/blob/main/blog/releases/11.0.md).
 
-MCP intentionally resolves `swallowkit@latest` using the selected package manager. `.mcp.json` uses pnpm's package/dlx launcher or npm's `npx --yes --package` launcher. This keeps MCP information current independently of the project CLI. An uncached version requires network access; beta updates can differ from the local CLI. For offline/reproducible sessions, set `SWALLOWKIT_MCP_VERSION` in `.mcp.json` to the desired version and cache it beforehand, or use the local machine CLI. Neither npm projects nor their MCP launcher require pnpm. Prerelease projects newer than `latest` are pinned to their own version; run `swallowkit configure-mcp` to re-select it (see the [AI/MCP guide](./ai-mcp-guide.md#mcp-version-selection)).
+MCP intentionally resolves `swallowkit@latest` using the selected package manager. `.mcp.json` uses pnpm's package/dlx launcher or npm's `npx --yes --package` launcher. This keeps MCP information current independently of the project CLI. An uncached version requires network access; MCP and local CLI versions can differ. For offline/reproducible sessions, set `SWALLOWKIT_MCP_VERSION` in `.mcp.json` to the desired version and cache it beforehand, or use the local machine CLI. Neither npm projects nor their MCP launcher require pnpm. Prerelease projects newer than `latest` are pinned to their own version; run `swallowkit configure-mcp` to re-select it (see the [AI/MCP guide](./ai-mcp-guide.md#mcp-version-selection)).
 
 Azure Functions Core Tools v4 and the backend runtime are separate development prerequisites; SwallowKit does not include their binary installers in its CLI dependency tree. `dev --no-functions --no-swa` can run the frontend alone.
 

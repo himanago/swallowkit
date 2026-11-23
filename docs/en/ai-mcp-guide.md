@@ -338,7 +338,7 @@ The generated instruction files (`AGENTS.md`, `CLAUDE.md`, `.github/copilot-inst
 - Every MCP response includes `metadata.swallowkitVersion` and `metadata.mcp` (`version`, `requestedVersion`, `projectVersion`, `selection`, `delegated`, `delegatedFrom`). Version warnings appear in `metadata.warnings` together with `nextActions`.
 - `swallowkit configure-mcp [--version auto|latest|<semver>]` changes only the version in `.mcp.json`. `auto` (default) selects `latest` unless the project is newer.
 
-Delegation only works when the `latest` release itself contains it. Until such a stable release is published, the pin written by `init` or `configure-mcp` keeps prerelease projects on their own version. Generated instructions also tell agents to use `swallowkit machine ...` whenever MCP reports an older version than the project.
+Delegation only works when the `latest` release itself contains it. With `2.0.0` published as `latest`, stable 2.x projects can use the current MCP release; prerelease projects newer than `latest` remain pinned to their own version. Generated instructions also tell agents to use `swallowkit machine ...` whenever MCP reports an older version than the project.
 
 ### Agent Skills (agentskills.io standard)
 

@@ -1,15 +1,15 @@
 # Documentation versions
 
-This site documents SwallowKit **2.x**, currently based on `2.0.0-beta.3`.
-2.x is a prerelease and differs from the stable **1.x** release selected by npm's `latest` tag.
-Do not apply these instructions unchanged to a project created with 1.x.
+This site documents the stable SwallowKit **2.x** release, currently `2.0.0`.
+It differs from the legacy **1.x** release. Do not apply these instructions unchanged to a project created with 1.x.
 
 ## Choose a release line
 
-| Release line | npm tag | Documentation |
+| Release line | npm selector | Documentation |
 | --- | --- | --- |
-| Stable 1.x | `latest` | Outside this site's scope. Use the documentation for your installed version. |
-| Prerelease 2.x | `beta` | Covered by this site. React + Vite and its SWA managed Functions BFF are available starting in 2.x. |
+| Stable 2.x | `latest` dist-tag | Covered by this site. React + Vite and its SWA managed Functions BFF are available. |
+| Legacy 1.x | `1` version selector | Outside this site's scope. Use the documentation for your installed version. |
+| Prerelease 2.x | `beta` dist-tag | For testing upcoming 2.x changes. |
 
 Next.js remains the default. Existing configurations without `frontend.framework` retain Next.js.
 To select React, initialize with 2.x and pass `--frontend react`.
@@ -17,16 +17,20 @@ To select React, initialize with 2.x and pass `--frontend react`.
 ## Create a 2.x project
 
 ```sh
-npx swallowkit@beta init my-app --frontend react --package-manager npm
+npx swallowkit init my-app --frontend react --package-manager npm
 cd my-app
 npx swallowkit --version
 ```
 
-For pnpm, initialize with `pnpm dlx swallowkit@beta init my-app --frontend react --package-manager pnpm`.
+For pnpm, initialize with `pnpm dlx swallowkit init my-app --frontend react --package-manager pnpm`.
 Inside the project, use `pnpm exec swallowkit ...`.
-An initial `npx swallowkit@beta init` or `pnpm dlx swallowkit@beta init` without `@beta` selects the stable npm release.
+Omitting the version tag also selects the stable npm release.
 
-For a reproducible version, replace `@beta` with `@2.0.0-beta.3`.
+For a reproducible version, use the explicit package selector `swallowkit@2.0.0`, for example:
+
+```sh
+npx swallowkit@2.0.0 init my-app --frontend react --package-manager npm
+```
 Running `init` again in an existing 1.x project is not a migration procedure. Review dependency,
 configuration, and generated-file differences, then validate the migration on a separate branch.
 

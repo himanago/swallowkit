@@ -24,11 +24,11 @@ React では Vite SPA と SWA マネージド Functions BFF を生成します�
 
 ::: code-group
 ```bash [npm]
-npx swallowkit@beta init my-app
+npx swallowkit init my-app
 cd my-app
 ```
 ```bash [pnpm]
-pnpm dlx swallowkit@beta init my-app
+pnpm dlx swallowkit init my-app
 cd my-app
 ```
 :::
@@ -50,10 +50,10 @@ Next.js の場合は `create-next-app` を使います。React の場合は Vite
 
 ::: code-group
 ```bash [npm]
-npx swallowkit@beta init my-app --frontend react --cicd github --backend-language typescript --cosmos-db-mode serverless --vnet none --swa-plan free
+npx swallowkit init my-app --frontend react --cicd github --backend-language typescript --cosmos-db-mode serverless --vnet none --swa-plan free
 ```
 ```bash [pnpm]
-pnpm dlx swallowkit@beta init my-app --frontend react --cicd github --backend-language typescript --cosmos-db-mode serverless --vnet none --swa-plan free
+pnpm dlx swallowkit init my-app --frontend react --cicd github --backend-language typescript --cosmos-db-mode serverless --vnet none --swa-plan free
 ```
 :::
 

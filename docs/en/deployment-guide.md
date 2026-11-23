@@ -36,7 +36,7 @@ Provision Azure resources and configure CI/CD for a SwallowKit project. After co
 ### 1. Initialize Project
 
 ```bash
-npx swallowkit@beta init my-app
+npx swallowkit init my-app
 cd my-app
 ```
 

@@ -23,11 +23,11 @@ covers its generated paths, authentication, local development and deployment. Th
 
 ::: code-group
 ```bash [npm]
-npx swallowkit@beta init my-app
+npx swallowkit init my-app
 cd my-app
 ```
 ```bash [pnpm]
-pnpm dlx swallowkit@beta init my-app
+pnpm dlx swallowkit init my-app
 cd my-app
 ```
 :::
@@ -49,10 +49,10 @@ To skip prompts, pass flags directly:
 
 ::: code-group
 ```bash [npm]
-npx swallowkit@beta init my-app --frontend react --cicd github --backend-language typescript --cosmos-db-mode serverless --vnet none --swa-plan free
+npx swallowkit init my-app --frontend react --cicd github --backend-language typescript --cosmos-db-mode serverless --vnet none --swa-plan free
 ```
 ```bash [pnpm]
-pnpm dlx swallowkit@beta init my-app --frontend react --cicd github --backend-language typescript --cosmos-db-mode serverless --vnet none --swa-plan free
+pnpm dlx swallowkit init my-app --frontend react --cicd github --backend-language typescript --cosmos-db-mode serverless --vnet none --swa-plan free
 ```
 :::
 

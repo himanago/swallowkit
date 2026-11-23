@@ -11,12 +11,12 @@ const japanese = computed(() => lang.value === 'ja');
   <aside class="version-notice" :aria-label="japanese ? '対象バージョン' : 'Documentation version'">
     <template v-if="japanese">
       <strong>SwallowKit 2.x のドキュメント（{{ version }}）</strong>
-      <p>2.x はプレリリースです。npm の安定版 1.x とは仕様が異なります。React + Vite は 2.x からの対応です。</p>
+      <p>SwallowKit 2.x は安定版です。1.x とは仕様が異なり、React + Vite にも対応しています。</p>
       <a :href="withBase('/ja/versions')">対象バージョンとインストール方法</a>
     </template>
     <template v-else>
       <strong>SwallowKit 2.x documentation ({{ version }})</strong>
-      <p>2.x is a prerelease and differs from the stable 1.x npm release. React + Vite support starts in 2.x.</p>
+      <p>SwallowKit 2.x is stable. It differs from 1.x and supports React + Vite.</p>
       <a :href="withBase('/en/versions')">Versions and installation</a>
     </template>
   </aside>

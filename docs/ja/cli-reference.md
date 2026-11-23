@@ -150,9 +150,9 @@ MCP サーバーは `swallowkit machine ...` を呼び出すための接続処�
 ### 使用法
 
 ```bash
-npx swallowkit@beta init [project-name] [options]
+npx swallowkit init [project-name] [options]
 # or
-pnpm dlx swallowkit@beta init [project-name] [options]
+pnpm dlx swallowkit init [project-name] [options]
 ```
 
 ### 引数
@@ -183,10 +183,10 @@ Free はこのツールの基本構成で利用できます。Standard は SLA�
 
 ```bash
 # 完全非対話モード
-npx swallowkit@beta init my-app --cicd github --backend-language csharp --swa-plan free --cosmos-db-mode serverless --vnet outbound
+npx swallowkit init my-app --cicd github --backend-language csharp --swa-plan free --cosmos-db-mode serverless --vnet outbound
 
 # 部分指定（--cicd のみ指定、残りはプロンプト表示）
-npx swallowkit@beta init my-app --cicd skip
+npx swallowkit init my-app --cicd skip
 ```
 
 VS Code 拡張機能やスクリプトなど、stdin が TTY でない環境から CLI を呼び出す場合に特に便利です。
@@ -320,13 +320,13 @@ SwallowKit はパッケージマネージャーを自動的に選択します。
 
 ```bash
 # 新しいディレクトリに初期化（対話モード）
-npx swallowkit@beta init my-awesome-app
+npx swallowkit init my-awesome-app
 
 # 新しいディレクトリに初期化（非対話モード）
-npx swallowkit@beta init my-awesome-app --cicd github --swa-plan free --cosmos-db-mode serverless --vnet outbound
+npx swallowkit init my-awesome-app --cicd github --swa-plan free --cosmos-db-mode serverless --vnet outbound
 
 # pnpm で実行
-pnpm dlx swallowkit@beta init my-awesome-app
+pnpm dlx swallowkit init my-awesome-app
 
 # 初期化後
 cd my-awesome-app

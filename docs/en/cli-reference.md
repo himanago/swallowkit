@@ -8,7 +8,7 @@ React uses the same commands with a managed Functions BFF. See the [React guide]
 the detailed `app/` and Next.js API route examples below describe the Next.js variant.
 
 ::: tip Package manager
-Bootstrap: `pnpm dlx swallowkit@beta init my-app` or `npx swallowkit@beta init my-app`. Inside the project: `pnpm exec swallowkit …` or `npx swallowkit …` uses the installed CLI. MCP independently resolves `latest`.
+Bootstrap: `pnpm dlx swallowkit init my-app` or `npx swallowkit init my-app`. Inside the project: `pnpm exec swallowkit …` or `npx swallowkit …` uses the installed CLI. MCP independently resolves `latest`.
 :::
 
 ## Table of Contents
@@ -149,9 +149,9 @@ Initialize a new SwallowKit project.
 ### Usage
 
 ```bash
-npx swallowkit@beta init [project-name] [options]
+npx swallowkit init [project-name] [options]
 # or
-pnpm dlx swallowkit@beta init [project-name] [options]
+pnpm dlx swallowkit init [project-name] [options]
 ```
 
 ### Arguments
@@ -182,10 +182,10 @@ You can skip prompts by passing flags directly:
 
 ```bash
 # Fully non-interactive
-npx swallowkit@beta init my-app --cicd github --backend-language csharp --swa-plan free --cosmos-db-mode serverless --vnet outbound
+npx swallowkit init my-app --cicd github --backend-language csharp --swa-plan free --cosmos-db-mode serverless --vnet outbound
 
 # Partially non-interactive (only --cicd specified; the rest will prompt)
-npx swallowkit@beta init my-app --cicd skip
+npx swallowkit init my-app --cicd skip
 ```
 
 This is especially useful when calling the CLI from VS Code extensions or scripts where stdin is not a TTY.
@@ -320,13 +320,13 @@ The generated project (lockfiles, workspace config, CI/CD scripts) matches the d
 
 ```bash
 # Initialize in new directory (interactive)
-npx swallowkit@beta init my-awesome-app
+npx swallowkit init my-awesome-app
 
 # Initialize in new directory (non-interactive)
-npx swallowkit@beta init my-awesome-app --cicd github --swa-plan free --cosmos-db-mode serverless --vnet outbound
+npx swallowkit init my-awesome-app --cicd github --swa-plan free --cosmos-db-mode serverless --vnet outbound
 
 # Using pnpm
-pnpm dlx swallowkit@beta init my-awesome-app
+pnpm dlx swallowkit init my-awesome-app
 
 # After initialization
 cd my-awesome-app

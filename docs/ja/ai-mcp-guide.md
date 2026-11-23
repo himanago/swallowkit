@@ -338,7 +338,7 @@ Azure マイグレーションタグとデプロイ履歴 を読み取り専用�
 - MCP の応答には必ず `metadata.swallowkitVersion` と `metadata.mcp`（`version`、`requestedVersion`、`projectVersion`、`selection`、`delegated`、`delegatedFrom`）が含まれます。版に関する警告は `metadata.warnings` に入り、対処方法を `nextActions` で示します。
 - `swallowkit configure-mcp [--version auto|latest|<semver>]` は `.mcp.json` の版だけを書き換えます。既定の `auto` は、プロジェクトのほうが新しい場合を除き `latest` を選びます。
 
-委譲は、それを含む版が `latest` として公開されて初めて機能します。そのような安定版が出るまでは、`init` や `configure-mcp` が書き込む固定値によって、プレリリース版のプロジェクトでも同じ版の MCP を使います。生成される AI 向け指示でも、MCP がプロジェクトより古い版を報告した場合は `swallowkit machine ...` を優先するよう案内しています。
+委譲は、それを含む版が `latest` として公開されて初めて機能します。`2.0.0` が `latest` として公開されたため、安定版 2.x のプロジェクトでは最新の MCP を利用できます。`latest` より新しいプレリリース版は引き続きプロジェクト自身の版に固定されます。生成される AI 向け指示でも、MCP がプロジェクトより古い版を報告した場合は `swallowkit machine ...` を優先するよう案内しています。
 
 ### Agent Skills（agentskills.io 標準）
 
