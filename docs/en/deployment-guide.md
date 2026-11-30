@@ -272,6 +272,7 @@ pipelines/                   # For Azure Pipelines
 For efficient deployments, only relevant workflows run based on changed files:
 
 - Frontend changes (`app/`, `components/`, `lib/`) → Deploy SWA only
+- Next.js `staticwebapp.config.json` changes → Trigger the SWA workflow on push and pull request, including authorization rule changes from `apply auth`
 - Backend changes (`functions/`) → Deploy Functions only
 - Both changed → Deploy both
 

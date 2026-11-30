@@ -145,13 +145,17 @@ function runCommandCheck(projectRoot: string, spec: CommandCheckSpec): VerifyChe
   const startedAt = Date.now();
   const commandLabel = [spec.command, ...spec.args].join(" ").trim();
   try {
-    const result = spawnSync(spec.command, spec.args, {
+    const options = {
       cwd: projectRoot,
       shell: spec.shell ?? true,
-      encoding: "utf-8",
+      encoding: "utf-8" as const,
       timeout: spec.timeoutMs ?? 5 * 60 * 1000,
       maxBuffer: 10 * 1024 * 1024,
-    });
+    };
+    // Shell commands are complete strings; only direct execution takes an argument array.
+    const result = options.shell
+      ? spawnSync(commandLabel, options)
+      : spawnSync(spec.command, spec.args, options);
 
     const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
     const exitCode = typeof result.status === "number" ? result.status : -1;
@@ -372,7 +376,7 @@ function runNextTypegenIfPresent(projectRoot: string, pm: ReturnType<typeof dete
   if (!NEXT_CONFIG_FILES.some((file) => fs.existsSync(path.join(projectRoot, file)))) return [];
   if (!fs.existsSync(path.join(projectRoot, "node_modules", "next", "package.json"))) return [];
   const args = pm === "pnpm" ? ["exec", "next", "typegen"] : ["exec", "--", "next", "typegen"];
-  const result = spawnSync(getCommands(pm).name, args, {
+  const result = spawnSync([getCommands(pm).name, ...args].join(" "), {
     cwd: projectRoot,
     shell: true,
     encoding: "utf-8",
@@ -409,7 +413,7 @@ function runSharedBuildIfPresent(projectRoot: string): SharedBuildOutcome {
 
   const pm = detectFromProject(projectRoot);
   const command = getCommands(pm).name;
-  const result = spawnSync(command, ["run", "build"], {
+  const result = spawnSync(`${command} run build`, {
     cwd: path.join(projectRoot, "shared"),
     shell: true,
     encoding: "utf-8",

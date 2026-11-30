@@ -3596,6 +3596,7 @@ on:
       - '${projectPm === 'pnpm' ? 'pnpm-lock.yaml' : 'package-lock.json'}'
       - 'next.config.js'
       - 'next.config.ts'
+      - 'staticwebapp.config.json'
   workflow_dispatch:
   pull_request:
     branches:
@@ -3610,6 +3611,7 @@ on:
       - '${projectPm === 'pnpm' ? 'pnpm-lock.yaml' : 'package-lock.json'}'
       - 'next.config.js'
       - 'next.config.ts'
+      - 'staticwebapp.config.json'
 
 jobs:
   build-and-deploy:

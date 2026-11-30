@@ -178,6 +178,7 @@ pnpm exec swallowkit machine explain failure --check typecheck
 - `verify project` defaults to `structure`, `drift`, `typecheck`, and `backend-build`, returning evidence and `suggestedActions`. Its structure check also requires each persistent model to have a current registered Cosmos container migration or a matching baseline-owned container; connectors and referenced helper schemas are excluded. This checks local definitions, not Azure deployment state. The backend check compiles C#/TypeScript Functions and checks Python syntax (not imports/types). Missing toolchains are skipped with a reason; `summary.done: true` means no failures, not that skipped checks, runtime behavior, or Azure provisioning were verified. For production builds too, use `--checks "structure,drift,typecheck,backend-build,build"` (quote CSV in PowerShell).
 - `--checks` also accepts `build` / `lint` / `test`, which run the matching package.json script when present (and are skipped otherwise).
 - Custom checks defined under `verify.checks` in `swallowkit.config.json` (e.g. `{ "id": "smoke-api", "command": "node scripts/smoke.js" }`) are added to the default set. Ids must match `^[a-z][a-z0-9-]*$` and must not clash with built-in ids.
+  Each `command` runs as a complete shell command in the project root; quote paths and arguments containing spaces for your platform's shell.
 - `explain failure` returns the evidence and repair actions for the failing checks from the most recent verify run.
 
 ## Response Shape

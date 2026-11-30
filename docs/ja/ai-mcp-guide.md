@@ -179,6 +179,7 @@ pnpm exec swallowkit machine explain failure --check typecheck
 - `verify project` は既定で `structure` / `drift` / `typecheck` / `backend-build` を実行し、根拠と `suggestedActions` を返します。structure は各永続モデルに現在の Cosmos コンテナーマイグレーション（または一致する初期インフラ管理コンテナー）があることも確認し、コネクタと参照される補助スキーマは除外します。これはローカル定義の検証であり Azure の状態は照会しません。バックエンド検証は C#/TypeScript のコンパイルと Python の構文検査（インポートや型は対象外）です。ツールチェーンがなければ理由付きで省略になります。`summary.done: true` は失敗がないことを意味し、省略した検査、実際の動作、Azure へのプロビジョニング済みを意味しません。本番ビルドも含める場合は `--checks "structure,drift,typecheck,backend-build,build"` を指定してください。PowerShell ではカンマ区切り値を引用符で囲みます。
 - `--checks` には `build` / `lint` / `test`（package.json の同名のスクリプト がある場合のみ実行、なければ省略）も指定できます。
 - `swallowkit.config.json` の `verify.checks` にカスタムチェック（`{ "id": "smoke-api", "command": "node scripts/smoke.js" }`）を定義すると、既定セットに追加されます。id は `^[a-z][a-z0-9-]*$` に一致し、組み込み id と重複しないものだけが有効です。
+  各 `command` はプロジェクトルートでシェルコマンドとして実行されます。空白を含むパスや引数は、使用する環境のシェルに合わせて引用符で囲んでください。
 - `explain failure` は直近の verify 結果から失敗チェックの証拠と修復アクションを返します。
 
 ## レスポンス形式

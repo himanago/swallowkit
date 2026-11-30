@@ -291,6 +291,7 @@ pipelines/                   # Azure Pipelines の場合
 効率的なデプロイのため、変更されたファイルに応じて適切なワークフローのみが実行されます:
 
 - フロントエンド変更（`app/`, `components/`, `lib/`）→ SWA のみデプロイ
+- Next.js の `staticwebapp.config.json` 変更 → push と pull request で SWA ワークフローを実行（`apply auth` による認可ルールの変更も対象）
 - バックエンド変更（`functions/`）→ Functions のみデプロイ
 - 両方変更 → 両方デプロイ
 

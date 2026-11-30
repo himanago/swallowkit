@@ -443,6 +443,15 @@ describe("Infrastructure generation", () => {
 });
 
 describe("GitHub Actions workflow generation", () => {
+  it.each(["npm", "pnpm"] as const)("redeploys Next.js SWA config changes with %s", (pm) => {
+    const workflow = loadYaml(buildGitHubSwaWorkflow(pm)) as {
+      on: Record<"push" | "pull_request", { paths: string[] }>;
+    };
+    for (const event of ["push", "pull_request"] as const) {
+      expect(workflow.on[event].paths).toContain("staticwebapp.config.json");
+    }
+  });
+
   it.each(["typescript", "csharp", "python"] as const)("generates an opt-in bootstrap workflow for %s", (backend) => {
     const workflow = getGitHubBootstrapWorkflow("npm", backend);
     const normalWorkflow = getGitHubFunctionsWorkflow("npm", backend);

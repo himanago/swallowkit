@@ -1106,6 +1106,28 @@ export const partitionKey = '/userId';
     expect(checks[0]).toMatchObject({ id: "smoke-api", command: "node scripts/smoke.js" });
   });
 
+  it.each([0, 7])("executes a custom shell command with quoted arguments and exit code %s", async (exitCode) => {
+    writeFile(path.join(tempDir, "scripts", "check probe.cjs"),
+      'console.log(process.argv[2]); console.log(process.cwd()); process.exit(Number(process.argv[3]));');
+    const command = `"${process.execPath}" "scripts/check probe.cjs" "value with spaces" 0 && "${process.execPath}" "scripts/check probe.cjs" "second command" ${exitCode}`;
+    writeFile(path.join(tempDir, "swallowkit.config.json"), JSON.stringify({
+      verify: { checks: [{ id: "smoke-api", command, timeoutMs: 10_000 }] },
+    }));
+    const spawnMock = childProcess.spawnSync as unknown as ReturnType<typeof jest.fn>;
+    spawnMock.mockClear();
+    spawnMock.mockImplementationOnce(jest.requireActual<typeof import("child_process")>("child_process").spawnSync);
+
+    const result = await runVerify(["smoke-api"], tempDir);
+
+    expect(spawnMock).toHaveBeenCalledWith(command, expect.objectContaining({
+      cwd: tempDir, shell: true, timeout: 10_000,
+    }));
+    expect(result.checks[0]).toMatchObject({
+      status: exitCode === 0 ? "pass" : "fail",
+      evidence: { command, exitCode, logTail: expect.arrayContaining(["value with spaces", "second command", tempDir]) },
+    });
+  });
+
   it.each<[string, string[]]>([
     ["pnpm", ["exec", "tsc", "--noEmit"]],
     ["npm", ["exec", "tsc", "--", "--noEmit"]],
@@ -1127,9 +1149,8 @@ export const partitionKey = '/userId';
       evidence: { command: `${packageManager} ${expectedArgs.join(" ")}` },
     });
     expect(childProcess.spawnSync).toHaveBeenCalledWith(
-      packageManager,
-      expectedArgs,
-      expect.objectContaining({ cwd: tempDir })
+      `${packageManager} ${expectedArgs.join(" ")}`,
+      expect.objectContaining({ cwd: tempDir, shell: true })
     );
   });
 
@@ -1152,7 +1173,10 @@ export const partitionKey = '/userId';
 
     const result = await runVerify(["typecheck"], tempDir);
 
-    expect(spawnSyncMock.mock.calls[0].slice(0, 2)).toEqual([packageManager, typegenArgs]);
+    expect(spawnSyncMock.mock.calls[0]).toEqual([
+      `${packageManager} ${typegenArgs.join(" ")}`,
+      expect.objectContaining({ cwd: tempDir, shell: true }),
+    ]);
     expect(result.checks[0].status).toBe("fail");
     expect(result.checks[0].evidence.logTail?.[0]).toMatch(/^next typegen did not complete \(exit 1\)/);
   });
@@ -1173,9 +1197,8 @@ export const partitionKey = '/userId';
 
     expect(result.checks[0]).toMatchObject({ status: "pass", evidence: { command: "pnpm run typecheck" } });
     expect(childProcess.spawnSync).toHaveBeenCalledWith(
-      "pnpm",
-      ["run", "typecheck"],
-      expect.objectContaining({ cwd: tempDir })
+      "pnpm run typecheck",
+      expect.objectContaining({ cwd: tempDir, shell: true })
     );
   });
 

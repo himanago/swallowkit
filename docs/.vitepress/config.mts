@@ -52,7 +52,7 @@ export default defineConfig({
         'Schema-driven application scaffolding for Next.js or React on Azure',
       themeConfig: {
         nav: [
-          { text: '2.x docs (beta)', link: '/en/versions' },
+          { text: '2.x docs', link: '/en/versions' },
           { text: 'Getting Started', link: '/en/getting-started' },
           { text: 'Guides', link: '/en/scaffold-guide' },
           { text: 'CLI Reference', link: '/en/cli-reference' },
@@ -108,7 +108,7 @@ export default defineConfig({
         'Zod スキーマから Next.js / React と Azure のアプリケーションを生成',
       themeConfig: {
         nav: [
-          { text: '2.x ドキュメント（beta）', link: '/ja/versions' },
+          { text: '2.x ドキュメント', link: '/ja/versions' },
           { text: 'はじめる', link: '/ja/getting-started' },
           { text: 'ガイド', link: '/ja/scaffold-guide' },
           { text: 'CLI リファレンス', link: '/ja/cli-reference' },
