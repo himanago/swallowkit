@@ -2956,7 +2956,7 @@ ${npmWorkspaceNormalizationStep ? `\n${npmWorkspaceNormalizationStep}\n` : ""}  
       ? `      - name: Setup Python
         uses: actions/setup-python@v5
         with:
-        python-version: '${DEFAULT_AZURE_PYTHON_VERSION}'
+          python-version: '${DEFAULT_AZURE_PYTHON_VERSION}'
 
       - name: Install Functions dependencies
         run: |

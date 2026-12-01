@@ -456,7 +456,16 @@ describe("GitHub Actions workflow generation", () => {
     const workflow = getGitHubBootstrapWorkflow("npm", backend);
     const normalWorkflow = getGitHubFunctionsWorkflow("npm", backend);
 
-    expect(() => loadYaml(workflow)).not.toThrow();
+    const parsedWorkflow = loadYaml(workflow) as {
+      on: Record<string, unknown>;
+      jobs: { initialize: { steps: { uses?: string; with?: Record<string, unknown> }[] } };
+    };
+    expect(Object.keys(parsedWorkflow.on)).toEqual(["workflow_dispatch"]);
+    if (backend === "python") {
+      const setupPython = parsedWorkflow.jobs.initialize.steps.find((step) => step.uses === "actions/setup-python@v5");
+      expect(setupPython?.with).toEqual({ "python-version": "3.14" });
+      expect(setupPython).not.toHaveProperty("python-version");
+    }
     expect(workflow).toContain("seed_name:");
     expect(workflow).toContain("force:");
     expect(workflow).toContain("default: false");
