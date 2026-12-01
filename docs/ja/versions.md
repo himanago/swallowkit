@@ -1,6 +1,6 @@
 # 対象バージョン
 
-このサイトは SwallowKit **2.x** 安定版（現在は `2.0.1`）の仕様を説明しています。
+このサイトは SwallowKit **2.x** 安定版（現在は `2.1.0`）の仕様を説明しています。
 旧系列の **1.x** とは仕様が異なります。
 1.x で作成したプロジェクトに、このサイトの手順をそのまま適用しないでください。
 
@@ -27,10 +27,10 @@ pnpm を使う場合は、初期化を `pnpm dlx swallowkit init my-app --fronte
 作成したプロジェクト内では `pnpm exec swallowkit ...` を使ってください。
 バージョンタグを省略しても npm の安定版を取得します。
 
-同じバージョンで再現する場合は、パッケージセレクター `swallowkit@2.0.1` を明示します。例:
+同じバージョンで再現する場合は、パッケージセレクター `swallowkit@2.1.0` を明示します。例:
 
 ```sh
-npx swallowkit@2.0.1 init my-app --frontend react --package-manager npm
+npx swallowkit@2.1.0 init my-app --frontend react --package-manager npm
 ```
 既存の 1.x プロジェクトへの `init` の再実行は移行手順ではありません。依存関係、設定、生成物の差分を確認し、別の作業ブランチで移行を検証してください。
 

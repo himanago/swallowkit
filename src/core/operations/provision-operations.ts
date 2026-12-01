@@ -22,6 +22,7 @@ import { hashFileIfExists } from "./file-session";
 import {
   DEFAULT_PROVISION_WAIT_SECONDS, DEPLOYMENT_QUERY, DeploymentObservation, DeploymentReference,
   MAX_PROVISION_WAIT_SECONDS, queryAzureDeployment, queryDeploymentOperationErrors, UNBOUNDED_WAIT_TRANSIENT_RETRIES, waitForAzureDeployment,
+  AzureDeploymentError, isDeploymentNotFound, submissionValidationErrors,
 } from "./provision-deployment";
 import {
   MIGRATION_MANIFEST_PATH,
@@ -90,7 +91,7 @@ export function readRemoteMigrationState(
   const unfinishedRun = readRuns(projectRoot).find((run) =>
     run.plan.resourceGroup === resourceGroup &&
     run.plan.subscription === resolvedSubscription &&
-    run.outcome !== "succeeded"
+    run.outcome !== "succeeded" && run.submission?.state !== "rejected"
   );
   if (unfinishedRun) {
     throw new MachineCommandError(
@@ -847,6 +848,7 @@ export interface ApplyProvisionResult {
   deployment?: DeploymentObservation;
   nextActions: MachineNextAction[];
   interrupted?: NodeJS.Signals;
+  submission?: ProvisionRun["submission"];
 }
 
 export interface ProvisionRun {
@@ -863,6 +865,7 @@ export interface ProvisionRun {
   warnings: string[];
   diagnostics: AzureCliDiagnostic[];
   updatedAt: string;
+  submission?: { state: "rejected"; errors: AzureDeploymentError[]; absenceChecks: number };
 }
 
 function statesEqual(left: MigrationState | null | undefined, right: MigrationState | null | undefined): boolean {
@@ -887,10 +890,14 @@ function resultForRun(run: ProvisionRun, outcome = run.outcome, interrupted?: No
     outcome, runId: run.runId, planId: run.plan.planId,
     resourceGroup: run.plan.resourceGroup, location: run.plan.location, swaLocation: run.plan.swaLocation,
     executedCommands: run.executedCommands, warnings: run.warnings, diagnostics: run.diagnostics,
+    ...(run.submission ? { submission: run.submission } : {}),
     ...(run.observation ? { deployment: run.observation } : {}),
     nextActions: outcome === "succeeded"
       ? [{ command: "swallowkit machine inspect infra", description: "Inspect local infrastructure assets after deployment and migration bookkeeping completed." }]
-      : provisionNextActions(run.runId),
+      : run.submission?.state === "rejected"
+        ? [{ command: `swallowkit machine plan provision --resource-group ${run.plan.resourceGroup} --location ${run.plan.location} --swa-location ${run.plan.swaLocation} --subscription ${run.plan.subscription}${run.plan.commandSpecs[run.cursor]?.kind === "deployment" ? " --reconcile --what-if" : ""}`,
+          description: "Correct the rejected template, review a new plan and obtain fresh approval. This closed run will never submit again." }]
+        : provisionNextActions(run.runId),
     ...(interrupted ? { interrupted } : {}),
   };
 }
@@ -1000,10 +1007,48 @@ function rememberDiagnostic(run: ProvisionRun, result: AzCliResult, phase: strin
   }
 }
 
+/** Recover both new and existing checkpoints using only the recorded submission and read-only Azure calls.
+ * File fingerprints are intentionally not required: no reviewed command or bookkeeping is replayed.
+ */
+async function closeRejectedSubmission(run: ProvisionRun, projectRoot: string, signal?: AbortSignal): Promise<boolean> {
+  if (run.submission?.state === "rejected") return true;
+  const command = run.plan.commandSpecs[run.cursor];
+  if (run.attemptedIndex !== run.cursor || !run.deployment || run.plan.recoveryDeployment
+    || !command || (command.kind !== "deployment" && command.kind !== "migration")
+    || run.executedCommands[run.executedCommands.length - 1] !== displayCommand(command)
+    || run.deployment.correlationId || run.deployment.previousCorrelationId) return false;
+  if (run.deployment.name !== command.args[command.args.indexOf("--name") + 1]
+    || run.deployment.subscription !== run.plan.subscription || run.deployment.resourceGroup !== run.plan.resourceGroup) return false;
+  const phase = command.kind === "migration" ? "migration-submit" : "baseline-submit";
+  const diagnostic = [...run.diagnostics].reverse().find(entry => entry.phase.endsWith("-submit"));
+  if (!diagnostic || diagnostic.phase !== phase) return false;
+  const errors = submissionValidationErrors(diagnostic);
+  if (!errors.length) return false;
+  let observation: DeploymentObservation | undefined;
+  for (let check = 0; check < 3; check++) {
+    if (check) await new Promise<void>(resolve => setTimeout(resolve, 250));
+    if (signal?.aborted) return false;
+    observation = await queryAzureDeployment(run.deployment, { timeoutMs: 5_000, signal });
+    if (signal?.aborted || !isDeploymentNotFound(observation)) return false;
+    // Only retain a canonical absence diagnostic; local parameter files may already have changed.
+    run.diagnostics.push({ ...observation.diagnostic, stdout: "", stderr: "(DeploymentNotFound) No deployment exists under the submitted name." });
+  }
+  run.observation = { ...observation!, errors, diagnostic: run.diagnostics[run.diagnostics.length - 1] };
+  run.submission = { state: "rejected", errors, absenceChecks: 3 };
+  run.outcome = "failed";
+  run.warnings.push(`ARM preflight validation rejected this submission: ${errors.map(error => `${error.code}: ${error.message}`).join("; ")}. No deployment was accepted by Azure under this name (DeploymentNotFound confirmed 3 times). This run is closed; correct the template, create a new plan and obtain fresh approval. No migration tag or ledger update was performed for this submission.`);
+  run.diagnostics = run.diagnostics.slice(-20);
+  run.warnings = run.warnings.slice(-20);
+  run.updatedAt = new Date().toISOString();
+  saveProvisionRun(run, projectRoot);
+  return true;
+}
+
 export async function inspectProvisionOperation(options: { planId: string; waitSeconds?: number }): Promise<ApplyProvisionResult> {
   const run = readRun(options.planId, process.cwd());
   if (!run) throw new MachineCommandError("provision-run-not-found", "No execution checkpoint exists for this ID. For an older interrupted bootstrap use plan provision --resume-deployment <name> with the original resource group/subscription/regions.", { runId: options.planId }, "blocked");
   const waitSeconds = validateWaitSeconds(options.waitSeconds ?? 0);
+  if (await closeRejectedSubmission(run, process.cwd())) return resultForRun(run);
   if (run.deployment) {
     let secretValues: string[] = [];
     let omitOutput = false;
@@ -1115,6 +1160,7 @@ export async function executeProvisionPlan(
   let run = readRun(plan.planId, projectRoot);
   const resuming = run !== null;
   if (run) plan = run.plan;
+  if (run && await closeRejectedSubmission(run, projectRoot, options.signal)) return resultForRun(run);
   try {
     assertLocalFiles(plan, projectRoot, run ? "Restore the original reviewed files before resuming this checkpoint; do not resubmit Bicep." : retryHint, run?.cursor === plan.commandSpecs.length);
   } catch (error) {
@@ -1258,6 +1304,7 @@ export async function executeProvisionPlan(
             persist();
           }
         }
+        if (await closeRejectedSubmission(run, projectRoot, signal)) return resultForRun(run);
         const observation = await observe();
         if (signal.aborted) return pause(observation.state === "Succeeded" ? "partial" : observation.state === "Running" || observation.state === "Accepted" ? "in-progress" : "unknown", "Local provisioning was interrupted. Azure may continue. The original deployment is tracked; no cancellation or successful ledger update was performed.");
         if (observation.state === "Failed" || observation.state === "Canceled") {

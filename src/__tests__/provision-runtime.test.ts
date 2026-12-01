@@ -3,8 +3,9 @@ import * as path from "path";
 import { spawn } from "child_process";
 import * as azureCli from "../utils/azure-cli";
 import { azureCliDiagnostic, redactAzureText } from "../utils/azure-diagnostics";
+import { isDeploymentNotFound, submissionValidationErrors } from "../core/operations/provision-deployment";
 import {
-  ApplyProvisionResult, applyProvisionOperation, executeProvisionPlan, inspectProvisionOperation, planProvisionOperation,
+  ApplyProvisionResult, applyProvisionOperation, executeProvisionPlan, inspectProvisionOperation, planProvisionOperation, readRemoteMigrationState,
 } from "../core/operations/provision-operations";
 import * as migrations from "../core/project/migrations";
 import { loadProvisionRun, saveProvisionRun } from "../core/project/state";
@@ -17,6 +18,25 @@ const fixture = path.join(__dirname, "fixtures", "azure-cli.cjs");
 const subscription = "11111111-1111-1111-1111-111111111111";
 const invocation = { command: process.execPath, prefixArgs: [fixture], source: "isolated az fixture" };
 const originalCwd = process.cwd();
+
+describe("conservative ARM preflight evidence", () => {
+  const diagnostic = { phase: "baseline-submit", exitCode: 1, signal: null, elapsedMs: 1, failureKind: "exit" as const, stdout: "", stderr: "", outputTruncated: false };
+  it.each(["InvalidTemplate", "InvalidTemplateDeployment", "InvalidTemplateCircularDependency", "PreflightValidationCheckFailed"])("recognizes documented %s in structured and CLI error forms", code => {
+    for (const stderr of [JSON.stringify({ code, message: "validation failed" }), `ERROR: (${code}) validation failed`, `Code=${code}\nMessage=validation failed`, `WARNING: Bicep warning\nERROR: ${JSON.stringify({ code, message: "validation failed" })}\nInner Errors:\n{"code":"ProviderError","message":"details"}`]) {
+      expect(submissionValidationErrors({ ...diagnostic, stderr })).toEqual([{ code, message: "validation failed" }]);
+    }
+  });
+  it("rejects error-code mentions, nested provider errors, truncated output and ambiguous absence", () => {
+    for (const stderr of ["WARNING: InvalidTemplate", '{"code":"DeploymentFailed","message":"InvalidTemplate","details":[{"code":"InvalidTemplate","message":"nested"}]}']) {
+      expect(submissionValidationErrors({ ...diagnostic, stderr })).toEqual([]);
+    }
+    expect(submissionValidationErrors({ ...diagnostic, stderr: "(InvalidTemplate) failed", outputTruncated: true })).toEqual([]);
+    const observation = { state: "unknown" as const, reason: "not-found" as const, reference: { subscription, resourceGroup: "rg", name: "name" }, errors: [], diagnostic: { ...diagnostic, stderr: "(DeploymentNotFound) missing" } };
+    expect(isDeploymentNotFound(observation)).toBe(true);
+    expect(isDeploymentNotFound({ ...observation, diagnostic: { ...observation.diagnostic, failureKind: "timeout" } })).toBe(false);
+    expect(isDeploymentNotFound({ ...observation, diagnostic: { ...diagnostic, stderr: "(ResourceGroupNotFound) missing" } })).toBe(false);
+  });
+});
 
 describe("actual Azure CLI subprocess behavior (no Azure)", () => {
   it("reproduces the old timeout hiding behind warning-only stderr", () => {
@@ -276,6 +296,129 @@ describe("provision execution, diagnosis and recovery using an az subprocess fix
     expect(result).toMatchObject({ status: "blocked", outcome: "unknown" });
     expect(read()).toMatchObject({ deploymentCreates: 1, tagAttempts: 0 });
   }, 60_000);
+
+  const validationError = JSON.stringify({ code: "InvalidTemplate", message: "Deployment template validation failed: Circular dependency detected on resource: appsettings" });
+
+  it.each(["baseline", "migration"])("closes a rejected %s, preserves history/bookkeeping and permits a newly approved plan", async kind => {
+    if (kind === "migration") {
+      await executeProvisionPlan(await planProvisionOperation(options), { approve: true });
+      const manifest = migrations.loadMigrationManifest(project);
+      const template = "infra/migrations/1-foundry.bicep";
+      fs.writeFileSync(path.join(project, template), "param location string\n");
+      manifest.migrations.push({ version: 1, slug: "foundry", template, source: "custom" });
+      migrations.replaceMigrationManifest(manifest, project);
+    }
+    const before = ledger();
+    const tags = read().tags;
+    const creates = read().deploymentCreates;
+    const tagAttempts = read().tagAttempts;
+    update({ submitMode: "rejected", submitStderr: validationError });
+    const plan = await planProvisionOperation(options);
+    const result = await executeProvisionPlan(plan, { approve: true, waitUntilComplete: true });
+    expect(result).toMatchObject({ status: "failed", outcome: "failed", submission: { state: "rejected", absenceChecks: 3 } });
+    expect(result.submission?.errors[0].message).toContain("Circular dependency");
+    expect(result.nextActions.map(action => action.command).join(" ")).toContain("machine plan provision");
+    expect(formatProvisionResult(result)).toContain("No deployment was accepted by Azure");
+    expect(formatProvisionResult(result)).not.toContain("Resume and wait");
+    expect(formatProvisionResult(result)).not.toContain("machine ");
+    expect(ledger()).toBe(before);
+    expect(read()).toMatchObject({ tags, tagAttempts, deploymentCreates: creates + 1 });
+    if (kind === "migration") expect(readRemoteMigrationState(project, options.resourceGroup, subscription).appliedVersion).toBe(0);
+    const template = kind === "migration" ? "infra/migrations/1-foundry.bicep" : "infra/main.bicep";
+    fs.appendFileSync(path.join(project, template), "// fixed\n");
+    const calls = read().calls.length;
+    expect(await inspectProvisionOperation({ planId: result.runId })).toMatchObject({ outcome: "failed", submission: { state: "rejected" } });
+    expect(await applyProvisionOperation({ planId: result.runId, approve: true })).toMatchObject({ outcome: "failed" });
+    expect(read().calls).toHaveLength(calls);
+    expect(loadProvisionRun<{ outcome: string }>(result.runId)?.outcome).toBe("failed");
+    const newPlan = await planProvisionOperation({ ...options, ...(kind === "baseline" ? { reconcile: true, whatIf: true } : {}) });
+    expect(newPlan.planId).not.toBe(plan.planId);
+    expect(newPlan.commandSpecs.some(command => command.kind === (kind === "baseline" ? "deployment" : "migration"))).toBe(true);
+    await expect(executeProvisionPlan(newPlan)).rejects.toMatchObject({ code: "approval-required" });
+    update({ submitMode: undefined, submitStderr: undefined });
+    expect(await executeProvisionPlan(newPlan, { approve: true })).toMatchObject({ outcome: "succeeded" });
+    expect(read().deploymentCreates).toBe(creates + 2);
+    expect(loadProvisionRun<{ outcome: string }>(result.runId)?.outcome).toBe("failed");
+  });
+
+  it.each(["inspect", "resume"])("recovers an old unknown checkpoint through %s even after the reviewed Bicep changes", async action => {
+    update({ submitMode: "rejected", submitStderr: "unrecognized failure" });
+    const result = await executeProvisionPlan(await planProvisionOperation(options), { approve: true, waitSeconds: 0 });
+    const run = loadProvisionRun<import("../core/operations/provision-operations").ProvisionRun>(result.runId)!;
+    run.diagnostics.find(entry => entry.phase === "baseline-submit")!.stderr = validationError;
+    saveProvisionRun(run, project);
+    fs.appendFileSync(path.join(project, "infra/main.bicep"), "// fixed\n");
+    const recovered = action === "inspect" ? await inspectProvisionOperation({ planId: run.runId })
+      : await applyProvisionOperation({ planId: run.runId, approve: true });
+    expect(recovered).toMatchObject({ outcome: "failed", submission: { state: "rejected" } });
+    expect(read()).toMatchObject({ deploymentCreates: 1, tagAttempts: 0 });
+    expect(loadProvisionRun<{ outcome: string }>(run.runId)?.outcome).toBe("failed");
+    await expect(planProvisionOperation({ ...options, reconcile: true, whatIf: true })).resolves.toHaveProperty("planId");
+  });
+
+  it.each(["Running", "Failed", "Succeeded"])("tracks a found %s deployment despite a validation error in submit stderr", async state => {
+    update({ submitMode: "nonzero", submitStderr: validationError, states: [state] });
+    const execution = executeProvisionPlan(await planProvisionOperation(options), { approve: true, waitSeconds: 0 });
+    if (state === "Failed") await expect(execution).rejects.toMatchObject({ code: "azure-deployment-failed" });
+    else expect(await execution).toMatchObject({ outcome: state === "Succeeded" ? "succeeded" : "in-progress" });
+    const runs = read().deploymentCreates;
+    expect(runs).toBe(1);
+  });
+
+  it.each(["unknown", "communication", "timeout", "cancelled", "query-failed", "resource-group-missing"])("keeps %s ambiguous and blocks replanning", async mode => {
+    update({ submitMode: "rejected", submitStderr: mode === "unknown" ? '{"code":"DeploymentFailed","message":"unknown cause"}' : validationError });
+    const original = azureCli.runAzCliAsync;
+    jest.spyOn(azureCli, "runAzCliAsync").mockImplementation(async (args, runOptions) => {
+      const result = await original(args, runOptions);
+      if (args[0] === "deployment" && args[2] === "create" && ["communication", "timeout", "cancelled"].includes(mode)) {
+        return { ...result, failureKind: mode as "communication" | "timeout" | "cancelled" };
+      }
+      if (args[0] === "deployment" && args[2] === "show" && read().deploymentCreates > 0) {
+        if (mode === "query-failed") return { ...result, failureKind: "communication" };
+        if (mode === "resource-group-missing") return { ...result, stderr: "(ResourceGroupNotFound) missing group" };
+      }
+      return result;
+    });
+    const result = await executeProvisionPlan(await planProvisionOperation(options), { approve: true, waitSeconds: 0 });
+    expect(result).toMatchObject({ outcome: "unknown" });
+    expect(result.submission).toBeUndefined();
+    await expect(planProvisionOperation(options)).rejects.toMatchObject({ code: "provision-run-pending" });
+    expect(read().tagAttempts).toBe(0);
+  });
+
+  it("requires consecutive absence checks and stays pending if the second read fails", async () => {
+    update({ submitMode: "rejected", submitStderr: validationError });
+    const original = azureCli.runAzCliAsync;
+    let reads = 0;
+    jest.spyOn(azureCli, "runAzCliAsync").mockImplementation(async (args, runOptions) => {
+      const result = await original(args, runOptions);
+      if (args[0] === "deployment" && args[2] === "show" && read().deploymentCreates > 0 && ++reads === 2) {
+        return { ...result, failureKind: "communication" };
+      }
+      return result;
+    });
+    const result = await executeProvisionPlan(await planProvisionOperation(options), { approve: true, waitSeconds: 0 });
+    expect(result).toMatchObject({ outcome: "unknown" });
+    expect(result.submission).toBeUndefined();
+    await expect(planProvisionOperation(options)).rejects.toMatchObject({ code: "provision-run-pending" });
+  });
+
+  it("tracks a deployment that becomes visible during the rejection absence checks", async () => {
+    update({ submitMode: "nonzero", submitStderr: validationError, states: ["Running"] });
+    const original = azureCli.runAzCliAsync;
+    let reads = 0;
+    jest.spyOn(azureCli, "runAzCliAsync").mockImplementation(async (args, runOptions) => {
+      const result = await original(args, runOptions);
+      if (args[0] === "deployment" && args[2] === "show" && read().deploymentCreates > 0 && ++reads === 1) {
+        return { ...result, status: 3, failureKind: "exit", stdout: "", stderr: "(DeploymentNotFound) not yet visible" };
+      }
+      return result;
+    });
+    const result = await executeProvisionPlan(await planProvisionOperation(options), { approve: true, waitSeconds: 0 });
+    expect(result).toMatchObject({ outcome: "in-progress", deployment: { state: "Running" } });
+    expect(result.submission).toBeUndefined();
+    expect(read()).toMatchObject({ deploymentCreates: 1, tagAttempts: 0 });
+  });
 
   it.each(["communication", "nonzero", "slow"])("distinguishes local %s from Azure Running", async (submitMode) => {
     update({ submitMode, states: ["Running"] });
@@ -586,12 +729,14 @@ describe("provision execution, diagnosis and recovery using an az subprocess fix
     expect(read()).toMatchObject({ deploymentCreates: 0, tagAttempts: 0 });
   });
 
-  it("keeps regular CLI, machine, MCP status and nextActions consistent", async () => {
-    update({ states: ["Running"] });
+  it.each([false, true])("keeps regular CLI, machine, MCP status and nextActions consistent (rejected: %s)", async rejected => {
+    const originalExitCode = process.exitCode;
+    update(rejected ? { submitMode: "rejected", submitStderr: validationError } : { states: ["Running"] });
     const logs: string[] = [];
     jest.spyOn(console, "log").mockImplementation((text: unknown) => { logs.push(String(text)); });
     await runCli(["node", "swallowkit", "provision", "-g", options.resourceGroup, "--location", options.location, "--swa-location", options.swaLocation, "--approve", "--wait-seconds", "0"]);
-    expect(logs.join("\n")).toContain("still in progress");
+    process.exitCode = originalExitCode;
+    expect(logs.join("\n")).toContain(rejected ? "No deployment was accepted by Azure" : "still in progress");
     expect(logs.join("\n")).not.toContain("Provisioning completed");
     const file = fs.readdirSync(path.join(project, ".swallowkit", "state", "provision")).find(name => name.endsWith(".json"))!;
     const runId = file.slice(0, -5);
@@ -601,14 +746,23 @@ describe("provision execution, diagnosis and recovery using an az subprocess fix
     await runMachineCli(["node", "swallowkit", "machine", "inspect", "provision", "--plan", runId]);
     process.exitCode = previousExitCode;
     const machine = JSON.parse(writes.join("")) as { ok: boolean; status: string; data: ApplyProvisionResult; nextActions: unknown[] };
-    expect(machine.status).toBe("in-progress");
+    expect(machine.status).toBe(rejected ? "failed" : "in-progress");
+    if (rejected) expect(machine.data.submission).toMatchObject({ state: "rejected", absenceChecks: 3 });
     expect(machine.nextActions).toEqual(machine.data.nextActions);
     const runner = jest.fn(async () => ({ stdout: JSON.stringify(machine), stderr: "", exitCode: 0 }));
     const tool = buildSwallowKitToolDefinitions(runner).find(candidate => candidate.name === "swallowkit_inspect_provision")!;
     const mcp = JSON.parse((await tool.handler({ planId: runId, waitSeconds: 0 })).content[0].text);
-    expect(mcp).toMatchObject({ status: "in-progress", runId, nextActions: machine.nextActions, metadata: { swallowkitVersion: expect.any(String) } });
+    expect(mcp).toMatchObject({ status: rejected ? "failed" : "in-progress", runId, nextActions: machine.nextActions, metadata: { swallowkitVersion: expect.any(String) } });
+    if (rejected) expect(mcp.submission).toEqual(machine.data.submission);
     expect(runner).toHaveBeenCalledWith(["inspect", "provision", "--plan", runId, "--wait-seconds", "0"]);
     expect(read()).toMatchObject({ deploymentCreates: 1, tagAttempts: 0 });
+    if (rejected) {
+      logs.length = 0;
+      await runCli(["node", "swallowkit", "provision", "--status", runId]);
+      process.exitCode = originalExitCode;
+      expect(logs.join("\n")).toContain("No deployment was accepted by Azure");
+      expect(logs.join("\n")).toContain("Circular dependency");
+    }
   });
 
   it("waits for a long normal provision to finish and then prints CI/CD settings", async () => {

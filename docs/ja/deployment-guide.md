@@ -86,7 +86,7 @@ pnpm exec swallowkit provision --status <runId>
 pnpm exec swallowkit provision --resume <runId>
 ```
 
-状態は読み取り専用です。再開では元のサブスクリプション、デプロイ ID／correlation、変更検出用のハッシュ、マイグレーションチェックサムを再確認し、送信済みデプロイを再送しません。未実行の承認済み処理と tag／台帳更新だけを続けます。Azure 成功後に記録処理が失敗しても、初期インフラを再デプロイせず、このチェックポイントから記録を完了してください。Ctrl+C や強制終了後も Azure が続く場合があります。自動でキャンセル・削除はしません。強制終了では終了結果を表示できませんが、書き込み前のチェックポイントから復旧できます。
+状態確認は Azure に書き込みません。後述の事前検証による拒否が確定した場合は、ローカルの run を失敗として閉じます。再開では元のサブスクリプション、デプロイ ID／correlation、変更検出用のハッシュ、マイグレーションチェックサムを再確認し、送信済みデプロイを再送しません。未実行の承認済み処理と tag／台帳更新だけを続けます。Azure 成功後に記録処理が失敗しても、初期インフラを再デプロイせず、このチェックポイントから記録を完了してください。Ctrl+C や強制終了後も Azure が続く場合があります。自動でキャンセル・削除はしません。強制終了では終了結果を表示できませんが、書き込み前のチェックポイントから復旧できます。
 
 MCP の provision リクエストをキャンセルした場合も、停止するのはローカルの machine 子プロセス／待機であり、Azure デプロイではありません。元の plan／run ID で状態を確認してから再開してください。MCP のキャンセルや応答の欠落は、Azure の失敗を意味しません。
 
@@ -388,6 +388,24 @@ npx swallowkit provision -g my-app-rg \
 ```
 
 reconcile は `main.bicep` 全体を再デプロイし、Functions の app settings など テンプレートで管理するプロパティを戻す可能性があります。通常の `provision` が自動的に reconcile へ切り替わることはありません。
+
+生成される `functions-flex.bicep` は `siteConfig.appSettings` を一式指定します。migration で追加した設定は、後の baseline 再デプロイで失われる可能性があるものとして扱ってください。ARM の incremental モードでも、プロパティは省略値とのマージではなく再適用されます（[デプロイモードの公式説明](https://learn.microsoft.com/en-us/azure/azure-resource-manager/deployment-modes)）。この組み合わせの実 Azure での動作は未検証です。reconcile 前に、必要な設定をすべて baseline の設定に含めてレビューしてください。適用済み migration は reconcile 後に自動で再実行されません。
+
+custom migration でアプリ設定を変更するときは、そのデプロイ内で設定リソースを書き込む箇所を1つにします。必要な設定一式を明示的に渡すか、親テンプレートで既存設定を読み取り、別モジュールに渡して新しいキーとマージし、そこで `config/appsettings` を書き込んでください。同じテンプレートで同じ設定を `list()` で読み書きすると循環依存になる場合があります。モジュールを分けても、後の baseline 再デプロイによる上書きは防げません。秘密値はサーバー側の secure パラメーターなどで扱い、テンプレートへのコミットやクライアント環境変数への公開を避けてください。
+
+### ARM の事前検証で拒否された run の再計画
+
+送信時の保存済み stderr が `InvalidTemplate`、`InvalidTemplateDeployment`、`InvalidTemplateCircularDependency`、`PreflightValidationCheckFailed` のいずれかを示し、その後に同じ subscription・リソースグループ・デプロイ名への状態取得が3回連続で `DeploymentNotFound` を返した場合、run を `failed` として閉じます。確認間隔は250ミリ秒です。対象コードは [ARM のエラー一覧](https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/common-deployment-errors) と [validate API の例](https://learn.microsoft.com/en-us/rest/api/resources/deployments/validate) に基づきます。公式文書で確認できない `DeploymentPreflightFailure` などのコードは `unknown` のまま扱います。
+
+CLI・machine/MCP の結果には「Azure に受け付けられたデプロイはない」ことと、伏せ字処理済みの検証エラーを示します。machine の結果は `submission.state: rejected` と存在確認回数を含みます。Azure のデプロイ自体は存在しないため、観察結果は `unknown` / `not-found` のままです。拒否されたステップの migration タグ・台帳は更新せず、先行ステップの成功記録と run のチェックポイントは残します。閉じた run を再度 apply しても送信しません。
+
+既存の `unknown` run も、保存済みの送信診断が十分なら `provision --status <runId>`、`provision --resume <runId>`、`machine inspect provision --plan <runId>` で同じ確認を行い、閉じることができます。この確認は Bicep 修正後も可能です。status は Azure には書き込まず、失敗が確定した場合だけローカルのチェックポイントを更新します。
+
+custom migration を修正したら、`machine plan provision` で新しい計画をレビューし、その計画を改めて承認してください。人間向け CLI では `provision` を実行し直します。最初の baseline が拒否された場合は、作成済みの空のリソースグループがタグなしで残ることがあります。この場合の次の操作は、明示的な `--reconcile --what-if` を含む baseline の新しい計画です。自動再送信や自動 reconcile は行いません。
+
+タイムアウト、中断、通信障害、不明なエラーコード、出力の切り詰め、リソースグループの不在、状態取得の失敗だけでは未送信と確定しません。証拠が不十分な run は従来どおり `unknown` の未完了として再計画を止めます。`Failed` を含め、デプロイが見つかった場合はそのデプロイを追跡します。
+
+現在、plan は Bicep のコンパイルと任意の what-if を行い、ARM の `validate` は自動実行しません。custom migration は承認前に、計画と同じパラメーター値で `az deployment group validate --resource-group <rg> --subscription <subscription> --template-file <migration.bicep> --parameters @<parameters.json>` を実行すると、what-if が見逃すエラーを検出できる場合があります。パラメーターファイルがなければその指定は省略します。validate の成功もデプロイ成功を保証するものではありません。また、migration の plan fingerprint は現時点ではエントリーテンプレートとパラメーターファイルが対象で、参照モジュールは含みません。モジュールの変更もレビューし、新しい計画を作成してください。validate 自動実行と推移的なモジュールの fingerprint 対応は別の変更が必要です。
 
 ## トラブルシューティング
 

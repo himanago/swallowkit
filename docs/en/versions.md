@@ -1,6 +1,6 @@
 # Documentation versions
 
-This site documents the stable SwallowKit **2.x** release, currently `2.0.1`.
+This site documents the stable SwallowKit **2.x** release, currently `2.1.0`.
 It differs from the legacy **1.x** release. Do not apply these instructions unchanged to a project created with 1.x.
 
 ## Choose a release line
@@ -26,10 +26,10 @@ For pnpm, initialize with `pnpm dlx swallowkit init my-app --frontend react --pa
 Inside the project, use `pnpm exec swallowkit ...`.
 Omitting the version tag also selects the stable npm release.
 
-For a reproducible version, use the explicit package selector `swallowkit@2.0.1`, for example:
+For a reproducible version, use the explicit package selector `swallowkit@2.1.0`, for example:
 
 ```sh
-npx swallowkit@2.0.1 init my-app --frontend react --package-manager npm
+npx swallowkit@2.1.0 init my-app --frontend react --package-manager npm
 ```
 Running `init` again in an existing 1.x project is not a migration procedure. Review dependency,
 configuration, and generated-file differences, then validate the migration on a separate branch.

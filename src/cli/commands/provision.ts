@@ -18,6 +18,7 @@ function humanProvisionMessage(message: string): string {
   return message
     .replace(/swallowkit machine inspect provision --plan/g, "swallowkit provision --status")
     .replace(/swallowkit machine apply provision --plan/g, "swallowkit provision --resume")
+    .replace(/swallowkit machine plan provision/g, "swallowkit provision")
     .replace(/plan provision/g, "swallowkit provision")
     .replace(/\b[Pp]lan\b/g, "Execution")
     .replace(/preview/g, "deployment preparation")
@@ -183,7 +184,9 @@ export function formatProvisionResult(result: ApplyProvisionResult): string {
         : result.outcome === "partial"
           ? "⚠️ Provisioning is partially complete. Finish migration bookkeeping from the checkpoint; do not redeploy the baseline."
           : result.outcome === "failed"
-            ? "❌ Azure deployment reached a failed/cancelled terminal state."
+            ? result.submission?.state === "rejected"
+              ? "❌ ARM preflight validation rejected the submission. No deployment was accepted by Azure; this run is closed."
+              : "❌ Azure deployment reached a failed/cancelled terminal state."
             : "⚠️ Azure deployment result is unknown. A local az interruption does not prove an Azure failure.";
   const lines = [outcome, `Resource group: ${result.resourceGroup}`];
   if (result.deployment) {
@@ -199,6 +202,10 @@ export function formatProvisionResult(result: ApplyProvisionResult): string {
     lines.push(`Check status: swallowkit provision --status ${result.runId}`);
     if (result.outcome !== "failed") lines.push(`Resume and wait until completion: swallowkit provision --resume ${result.runId}`);
     if (result.outcome !== "failed") lines.push("Azure may continue after Ctrl+C or process termination. No Azure cancellation or deletion is performed.");
+    else if (result.submission?.state === "rejected") {
+      lines.push("Correct the template, review a new plan and obtain fresh approval:");
+      for (const action of result.nextActions) lines.push(humanProvisionMessage(action.command));
+    }
     else lines.push("Azure reported a terminal failure. Correct its cause before explicitly deploying again; resuming does not repair a failed deployment.");
   }
   return lines.join("\n");

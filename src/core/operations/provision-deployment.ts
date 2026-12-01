@@ -23,6 +23,42 @@ export interface AzureDeploymentError {
   message: string;
 }
 
+/** Conservative ARM validation allowlist; never classify arbitrary provider/deployment failures.
+ * https://learn.microsoft.com/azure/azure-resource-manager/troubleshooting/common-deployment-errors
+ * https://learn.microsoft.com/rest/api/resources/deployments/validate
+ */
+const PREFLIGHT_CODES = new Set([
+  "InvalidTemplate", "InvalidTemplateDeployment", "InvalidTemplateCircularDependency",
+  "PreflightValidationCheckFailed",
+]);
+
+export function submissionValidationErrors(diagnostic: AzureCliDiagnostic): AzureDeploymentError[] {
+  if (diagnostic.exitCode === null || diagnostic.exitCode === 0 || diagnostic.signal
+    || (diagnostic.failureKind && diagnostic.failureKind !== "exit") || diagnostic.outputTruncated) return [];
+  // Bicep/CLI warnings can precede ARM's error. Only recognize an error at a line boundary,
+  // never a code merely mentioned in a warning or in a nested deployment-failure message.
+  const start = /^(?:ERROR:\s*|(?=\{)|(?=Code=))/m.exec(diagnostic.stderr);
+  const stderr = diagnostic.stderr.slice(start?.index ?? 0).replace(/^ERROR:\s*/, "").trim();
+  const errors = extractAzureErrors(stderr.split(/\r?\n(?:Inner Errors:|ERROR:|WARNING:)/, 1)[0]);
+  // Azure CLI also formats ARM errors as "ERROR: (Code) message" or "Code=Code\nMessage=...".
+  if (!errors.length) {
+    const match = /^(?:\(([A-Za-z]+)\)\s*|Code=([A-Za-z]+)\s*(?:\r?\n|;)\s*Message=)([\s\S]*)$/.exec(stderr);
+    if (match) errors.push({ code: match[1] ?? match[2], message: match[3].slice(0, 2_000) });
+  }
+  return errors.length && PREFLIGHT_CODES.has(errors[0].code) ? errors : [];
+}
+
+/** Only an explicit DeploymentNotFound from a completed CLI read is evidence of absence. */
+export function isDeploymentNotFound(observation: DeploymentObservation): boolean {
+  const diagnostic = observation.diagnostic;
+  const stderr = diagnostic.stderr.replace(/^ERROR:\s*/, "").trim();
+  return observation.state === "unknown" && observation.reason === "not-found"
+    && diagnostic.exitCode !== null && diagnostic.exitCode !== 0 && !diagnostic.signal
+    && (!diagnostic.failureKind || diagnostic.failureKind === "exit") && !diagnostic.outputTruncated
+    && (extractAzureErrors(stderr)[0]?.code === "DeploymentNotFound"
+      || /^(?:\(DeploymentNotFound\)(?:\s|$)|Code=DeploymentNotFound\b)/.test(stderr));
+}
+
 export interface DeploymentObservation {
   state: "Accepted" | "Running" | "Succeeded" | "Failed" | "Canceled" | "unknown";
   reference: DeploymentReference;

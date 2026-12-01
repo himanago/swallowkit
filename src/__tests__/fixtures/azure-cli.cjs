@@ -92,18 +92,20 @@ if (args[0] === "--version") {
 } else if (args[0] === "deployment" && args[2] === "create") {
   const name = value("--name");
   state.deploymentCreates++;
-  state.deployments[name] = {
+  if (state.submitMode !== "rejected") state.deployments[name] = {
     correlationId: `fixture-correlation-${state.deploymentCreates}`,
     templateHash: "fixture-template-hash",
   };
   save();
   if (state.warning) console.error("WARNING: The configuration value of bicep.use_binary_from_path has been set to 'false'.");
   if (state.submitStderr) console.error(state.submitStderr);
-  if (state.submitMode === "communication") {
+  if (state.submitMode === "rejected") {
+    process.exitCode = 1;
+  } else if (state.submitMode === "communication") {
     console.error("ConnectionResetError: fixture connection closed after acceptance");
     process.exitCode = 1;
   } else if (state.submitMode === "nonzero") {
-    console.error("ERROR: fixture submit exited nonzero");
+    if (!state.submitStderr) console.error("ERROR: fixture submit exited nonzero");
     process.exitCode = 7;
   } else if (state.submitMode === "flood") {
     process.stdout.write(JSON.stringify({ properties: { outputs: { apiKey: { value: "fixture-secret-do-not-print" } } } }));

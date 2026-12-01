@@ -562,7 +562,7 @@ export function buildSwallowKitToolDefinitions(
     },
     {
       name: "swallowkit_inspect_provision",
-      description: "Read or bounded-wait for the original provision deployment. No create, cancel, delete, tag, or ledger writes. Azure Succeeded alone is partial until the original approved checkpoint finishes bookkeeping.",
+        description: "Read or bounded-wait for the original provision deployment. No Azure create, cancel, delete, tag, or ledger writes. Proven ARM preflight rejection plus repeated DeploymentNotFound closes the local run as failed; correct the template and review/approve a new plan. Azure Succeeded alone is partial until the original approved checkpoint finishes bookkeeping.",
       inputSchema: z.object({
         planId: z.string(),
         waitSeconds: z.number().int().min(0).max(3600).optional(),
