@@ -1,7 +1,12 @@
 # Documentation versions
 
-This site documents the stable SwallowKit **2.x** release, currently `2.1.0`.
+This site documents the stable SwallowKit **2.x** release, currently `2.1.1`.
 It differs from the legacy **1.x** release. Do not apply these instructions unchanged to a project created with 1.x.
+
+## Fixes in 2.1.1
+
+- Model infrastructure plans resolve PascalCase schema names to kebab-case model files, including names suggested by project verification.
+- Next.js `init` excludes `shared/dist/**` from ESLint. Existing projects can add `"shared/dist/**"` to `globalIgnores` in `eslint.config.mjs` to keep compiled CommonJS output out of lint checks.
 
 ## Choose a release line
 
@@ -26,10 +31,10 @@ For pnpm, initialize with `pnpm dlx swallowkit init my-app --frontend react --pa
 Inside the project, use `pnpm exec swallowkit ...`.
 Omitting the version tag also selects the stable npm release.
 
-For a reproducible version, use the explicit package selector `swallowkit@2.1.0`, for example:
+For a reproducible version, use the explicit package selector `swallowkit@2.1.1`, for example:
 
 ```sh
-npx swallowkit@2.1.0 init my-app --frontend react --package-manager npm
+npx swallowkit@2.1.1 init my-app --frontend react --package-manager npm
 ```
 Running `init` again in an existing 1.x project is not a migration procedure. Review dependency,
 configuration, and generated-file differences, then validate the migration on a separate branch.

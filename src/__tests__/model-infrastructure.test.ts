@@ -7,6 +7,7 @@ import { planProvisionOperation } from "../core/operations/provision-operations"
 import { inspectModelInfrastructure } from "../core/project/model-infrastructure";
 import { validateProject } from "../core/project/validation";
 import { runMachineCli } from "../machine";
+import { buildSwallowKitToolDefinitions } from "../mcp";
 
 const repoRoot = process.cwd();
 
@@ -100,6 +101,36 @@ describe("local model infrastructure completeness", () => {
       expect.arrayContaining([expect.objectContaining({ code: "model-container-migration-missing" })])
     );
     expect(snapshotFiles(tempDir)).toEqual(before);
+  });
+
+  it("plans and applies verify's PascalCase model name for a kebab-case file", async () => {
+    const modelPath = path.join(tempDir, "shared", "models", "workflow-run.ts");
+    const source = modelSource("/id").replace(/Todo/g, "WorkflowRun");
+    writeFile(modelPath, source);
+    await addModelContainerMigration("todo");
+    const findings = await inspectModelInfrastructure(tempDir);
+    expect(findings).toEqual([expect.objectContaining({
+      model: "WorkflowRun",
+      suggestedFix: expect.stringContaining("model-infrastructure WorkflowRun"),
+    })]);
+    const before = snapshotFiles(tempDir);
+    const tool = buildSwallowKitToolDefinitions(async (args) => {
+      const result = await runMachine(["node", "swallowkit", "machine", ...args]);
+      return { stdout: JSON.stringify(result.response), stderr: "", exitCode: result.exitCode };
+    }).find((candidate) => candidate.name === "swallowkit_plan_model_infrastructure")!;
+    const planned = JSON.parse((await tool.handler({ model: findings[0].model })).content[0].text);
+    expect(planned.status).toBe("complete");
+    // Planning only persists the reviewable plan; schema and infrastructure stay unchanged.
+    for (const [file, content] of Object.entries(before)) {
+      expect(fs.readFileSync(path.join(tempDir, file), "utf-8")).toBe(content);
+    }
+    const applied = await runMachine(["node", "swallowkit", "machine", "apply", "model", "--plan", planned.planId]);
+    expect(applied.exitCode).toBe(0);
+    expect(fs.readFileSync(modelPath, "utf-8")).toBe(source);
+    expect(await inspectModelInfrastructure(tempDir)).toEqual([]);
+    const replanned = await runMachine(["node", "swallowkit", "machine", "plan", "model-infrastructure", "WorkflowRun"]);
+    expect(replanned.exitCode).toBe(0);
+    expect(replanned.response.data.operations.every((operation: { action: string }) => operation.action === "skip")).toBe(true);
   });
 
   it("blocks provision planning locally when a handwritten model has no registered migration", async () => {

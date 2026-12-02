@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import * as ts from "typescript";
 import { spawn, execSync } from "child_process";
 import prompts from "prompts";
 import { BackendLanguage, FrontendFramework } from "../../types";
@@ -835,6 +836,31 @@ export function selectInitialMcpVersion(
   return resolveMcpPinVersion(version, lookupLatest(name));
 }
 
+/** Exclude compiled shared output from create-next-app's flat ESLint config. */
+export function ensureNextEslintConfig(projectDir: string): void {
+  const configPath = path.join(projectDir, "eslint.config.mjs");
+  if (!fs.existsSync(configPath)) return;
+  const source = fs.readFileSync(configPath, "utf-8");
+  if (/['"]shared\/dist\/\*\*['"]/.test(source)) return;
+
+  // Current templates use globalIgnores; older ones export an array or a variable.
+  let updated: string;
+  if (/globalIgnores\(\s*\[/.test(source)) {
+    updated = source.replace(/globalIgnores\(\s*\[/, '$&\n    "shared/dist/**",');
+  } else {
+    const parsed = ts.createSourceFile(configPath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    const exported = parsed.statements.find(ts.isExportAssignment);
+    if (!exported || exported.isExportEquals) {
+      throw new Error("Unsupported ESLint config: cannot find the default flat config export.");
+    }
+    const expression = exported.expression;
+    updated = source.slice(0, expression.getStart(parsed)) +
+      `[...(${expression.getText(parsed)}), { ignores: ["shared/dist/**"] }]` +
+      source.slice(expression.end);
+  }
+  fs.writeFileSync(configPath, updated);
+}
+
 async function addSwallowKitFiles(
   projectDir: string,
   options: InitOptions,
@@ -893,7 +919,10 @@ async function addSwallowKitFiles(
   
   fs.writeFileSync(packageJsonPath, JSON.stringify(packageJson, null, 2));
 
-  if (frontend === "nextjs") ensureNextTailwindPostcssConfig(projectDir);
+  if (frontend === "nextjs") {
+    ensureNextTailwindPostcssConfig(projectDir);
+    ensureNextEslintConfig(projectDir);
+  }
 
   // Create pnpm-workspace.yaml for local pnpm development when needed.
   if (wsConfig.type === 'file') {

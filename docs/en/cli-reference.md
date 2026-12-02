@@ -923,6 +923,10 @@ npx swallowkit migrations add-model probe-item --dry-run
 npx swallowkit migrations add-model probe-item
 ```
 
+Model arguments accept a schema name such as `WorkflowRun`, the kebab-case filename
+`workflow-run`, or an explicit path such as `shared/models/workflow-run.ts`.
+Exact filenames take precedence over the kebab-case fallback.
+
 Machine/MCP callers should use `machine plan model-infrastructure <model>` and
 apply the returned plan with `machine apply model --plan <planId>` so the
 migration, manifest, and artifact-ledger writes are fingerprinted and reviewed

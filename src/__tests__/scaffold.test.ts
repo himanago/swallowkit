@@ -3,7 +3,7 @@ import * as fs from "fs";
 import * as os from "os";
 import { EventEmitter } from "events";
 import * as childProcess from "child_process";
-import { generateCosmosContainer, generateUIComponents } from "../cli/commands/scaffold";
+import { resolveModelPath, generateCosmosContainer, generateUIComponents } from "../cli/commands/scaffold";
 import {
   NSWAG_CONSOLECORE_VERSION,
   buildCSharpCodegenToolManifestSource,
@@ -305,5 +305,40 @@ describe("generateCosmosContainer", () => {
       expect(modelsInit).toContain("from .member import Member");
       expect(modelsInit).toContain("from .estimate import Estimate");
     });
+  });
+});
+
+
+describe("model path resolution", () => {
+  const originalCwd = process.cwd();
+  let root: string;
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(originalCwd, ".tmp-model-path-"));
+    process.chdir(root);
+  });
+  afterEach(() => {
+    process.chdir(originalCwd);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  function model(relative: string): string {
+    const target = path.join(root, relative);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, "export {};\n");
+    return target;
+  }
+  it.each(["shared/models", "lib/models", "src/models"])("resolves PascalCase in %s", (directory) => {
+    const target = model(`${directory}/workflow-run.ts`);
+    expect(resolveModelPath("WorkflowRun")).toBe(target);
+    expect(resolveModelPath("workflow-run")).toBe(target);
+    expect(resolveModelPath(`${directory}/workflow-run.ts`)).toBe(target);
+    expect(resolveModelPath(target)).toBe(target);
+  });
+  it("preserves exact filename precedence over normalized filenames", () => {
+    model("shared/models/workflow-run.ts");
+    const exact = model("src/models/WorkflowRun.ts");
+    expect(resolveModelPath("WorkflowRun")).toBe(exact);
+  });
+  it("lists the kebab-case candidates when no file exists", () => {
+    expect(() => resolveModelPath("WorkflowRun")).toThrow(path.join(root, "shared/models/workflow-run.ts"));
   });
 });

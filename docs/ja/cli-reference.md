@@ -920,6 +920,10 @@ npx swallowkit migrations add-model probe-item --dry-run
 npx swallowkit migrations add-model probe-item
 ```
 
+モデル引数にはスキーマ名 `WorkflowRun`、ケバブケースのファイル名 `workflow-run`、
+または `shared/models/workflow-run.ts` のような明示的なパスを指定できます。
+入力と一致するファイル名を優先し、見つからない場合はケバブケースでも検索します。
+
 Machine/MCP では `machine plan model-infrastructure <model>` で変更予定を確認し、
 返された plan を `machine apply model --plan <planId>` で適用してください。
 マイグレーション、プロジェクト情報ファイル、生成台帳の書き込みを変更検出用のハッシュ付きで確認できます。

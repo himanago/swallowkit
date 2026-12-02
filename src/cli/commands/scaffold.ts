@@ -441,31 +441,20 @@ export function resolveModelPath(modelInput: string): string {
   }
 
   // 拡張子がない場合、shared/models/ で探す
-  const defaultPath = path.join(cwd, "shared", "models", `${modelInput}.ts`);
-  if (fs.existsSync(defaultPath)) {
-    return defaultPath;
+  // Keep exact filenames ahead of the conventional kebab-case fallback.
+  const directories = ["shared/models", "lib/models", "src/models"];
+  const names = [...new Set([modelInput, toKebabCase(modelInput)])];
+  const candidates = names.flatMap((name) =>
+    directories.map((directory) => path.join(cwd, directory, `${name}.ts`))
+  );
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
   }
 
-  // lib/models/ でも探す（後方互換性）
-  const libPath = path.join(cwd, "lib", "models", `${modelInput}.ts`);
-  if (fs.existsSync(libPath)) {
-    return libPath;
-  }
-
-  // src/models/ でも探す
-  const srcPath = path.join(cwd, "src", "models", `${modelInput}.ts`);
-  if (fs.existsSync(srcPath)) {
-    return srcPath;
-  }
-
-  // 見つからない場合はエラー
   throw new Error(
     `Model file not found: ${modelInput}\n` +
       `  Tried:\n` +
-      `    - ${modelInput}\n` +
-      `    - ${defaultPath}\n` +
-      `    - ${libPath}\n` +
-      `    - ${srcPath}\n` +
+      [modelInput, ...candidates].map((candidate) => `    - ${candidate}\n`).join("") +
       `  Please specify a valid model file path.`
   );
 }

@@ -23,6 +23,7 @@ import {
   getGitHubFunctionsWorkflow,
   injectSwallowKitNextConfig,
   ensureNextTailwindPostcssConfig,
+  ensureNextEslintConfig,
   parseIgnoredBuilds,
   buildCosmosDbFreeTierBicepSource,
   buildFunctionsHostKeyBicepExpression,
@@ -814,6 +815,53 @@ describe("SWA npm compatibility with pnpm projects", () => {
       expect(after).toContain("npm/");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+
+describe("Next.js ESLint build output ignores", () => {
+  const templates = [
+    `import { defineConfig, globalIgnores } from "eslint/config";
+import nextVitals from "eslint-config-next/core-web-vitals";
+export default defineConfig([
+  ...nextVitals,
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts"]),
+]);
+`,
+    `export default [ { rules: {} } ];
+`,
+    `const eslintConfig = [{ rules: {} }];
+export default eslintConfig;
+`,
+  ];
+
+  it.each(templates)("ignores compiled shared files while keeping model sources lintable (%#)", async (template) => {
+    const root = fs.mkdtempSync(path.join(process.cwd(), ".tmp-eslint-config-"));
+    try {
+      const configPath = path.join(root, "eslint.config.mjs");
+      fs.writeFileSync(configPath, template);
+      ensureNextEslintConfig(root);
+      const updated = fs.readFileSync(configPath, "utf-8");
+      ensureNextEslintConfig(root);
+      expect(fs.readFileSync(configPath, "utf-8")).toBe(updated);
+      // Evaluate the generated array with the flat-config helper semantics.
+      const executable = updated.replace(/^import .*;\n/gm, "")
+        .replace("export default", "return");
+      const config = new Function("defineConfig", "globalIgnores", "nextVitals", executable)(
+        (entries: unknown[]) => entries,
+        (ignores: string[]) => ({ ignores }),
+        [],
+      );
+      const { FlatESLint } = jest.requireActual<{
+        FlatESLint: new (options: unknown) => { isPathIgnored(filePath: string): Promise<boolean> };
+      }>("eslint/use-at-your-own-risk");
+      const eslint = new FlatESLint({ cwd: root, overrideConfigFile: true, overrideConfig: [...config, { files: ["**/*.ts"] }] });
+      expect(await eslint.isPathIgnored(path.join(root, "shared/dist/models/workflow-run.js"))).toBe(true);
+      expect(await eslint.isPathIgnored(path.join(root, "shared/dist/index.js"))).toBe(true);
+      expect(await eslint.isPathIgnored(path.join(root, "shared/models/workflow-run.ts"))).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });
