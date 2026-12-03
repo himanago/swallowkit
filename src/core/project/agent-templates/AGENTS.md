@@ -663,7 +663,9 @@ same generated structure.
 - Cosmos DB containers use PascalCase plural names and default to `/id` as the
   partition key unless the model declares another key, e.g.
   `export const partitionKey = '/learnerId';` (the field must exist in the
-  schema).
+  schema). Partition key values are immutable: generated update endpoints
+  return 400 when the body changes one. To change it, delete the item and
+  create it again (two separate, non-atomic operations).
 
 ## Everyday Commands
 

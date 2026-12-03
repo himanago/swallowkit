@@ -464,7 +464,7 @@ Cosmos を使うモデルでは、本番は Azure Cosmos DB、ローカルは Co
 - `create-model` と plan/apply scaffold は、手書きモデルを含め、不足するエクスポートを `shared/index.ts` に追記します。マーカーはなく、既存内容を保持し、手動での追記もできます。
 - `id` は必須の `z.string()` です。バックエンド管理の `createdAt` と `updatedAt` は任意項目にできます。
 - `partitionKey`、`authPolicy`、`displayName`、`connectorConfig` はエクスポートした定数で指定できます。正確な書式は `{{runCmd}} swallowkit machine inspect capabilities` の `modelDeclarations` を確認してください。
-- Cosmos DB のコンテナー名は PascalCase の複数形です。パーティションキーの既定値は `/id` で、たとえば `export const partitionKey = '/learnerId';` で変更できます。指定するフィールドはスキーマ内に定義してください。
+- Cosmos DB のコンテナー名は PascalCase の複数形です。パーティションキーの既定値は `/id` で、たとえば `export const partitionKey = '/learnerId';` で変更できます。指定するフィールドはスキーマ内に定義してください。パーティションキーの値は変更できません。生成された更新 API は、本文でその値を変えると 400 を返します。値を変えるには、アイテムを削除して作り直してください（2 つの操作は別々に実行され、アトミックではありません）。
 
 <!-- source-section: Everyday Commands -->
 ## 日常的なコマンド

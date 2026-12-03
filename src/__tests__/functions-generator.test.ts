@@ -130,6 +130,11 @@ describe("generateCompactAzureFunctionsCRUD", () => {
       // delete should read doc first to get PK value
       expect(code).toContain("resources[0].tenantId");
       expect(code).toContain("container.item(id, pkValue).delete()");
+      // update must reject partition key changes and replace in the existing partition
+      expect(code).toContain("if (result.data.tenantId !== pkValue)");
+      expect(code).toContain("Partition key 'tenantId' cannot be changed");
+      expect(code).toContain("container.item(id, pkValue).replace(result.data)");
+      expect(code).not.toContain("items.upsert");
     });
 
     it("generates snapshot for custom partition key TS", () => {
@@ -173,6 +178,11 @@ describe("generateCompactAzureFunctionsCRUD", () => {
       expect(code).not.toContain("ReadItemStreamAsync(id, new PartitionKey(id))");
       // Delete should read doc first for PK value
       expect(code).toContain('existing["tenantId"]');
+      // Update must reject partition key changes and replace using the existing partition key
+      expect(code).toContain('if (existing["tenantId"]?.ToJsonString() != payload["tenantId"]?.ToJsonString())');
+      expect(code).toContain("Partition key 'tenantId' cannot be changed");
+      expect(code).toContain('ReplaceItemStreamAsync(stream, id, new PartitionKey(existing["tenantId"]?.GetValue<string>()))');
+      expect(code).not.toContain('new PartitionKey(payload["tenantId"]');
     });
 
     it("generates snapshot for custom partition key C#", () => {
@@ -217,6 +227,11 @@ describe("generateCompactAzureFunctionsCRUD", () => {
       expect(generated.blueprint).toContain('SELECT * FROM c WHERE c.id = @id');
       // Delete should get PK value from document
       expect(generated.blueprint).toContain('.get("tenantId")');
+      // Query results may omit _self (Emulator vNext), so replace by id rather than the queried dict
+      expect(generated.blueprint).toContain("container.replace_item(item=item_id, body=payload)");
+      expect(generated.blueprint).not.toContain("replace_item(item=existing");
+      expect(generated.blueprint).toContain('if payload.get("tenantId") != existing.get("tenantId"):');
+      expect(generated.blueprint).toContain("Partition key 'tenantId' cannot be changed");
     });
 
     it("generates snapshot for custom partition key Python", () => {

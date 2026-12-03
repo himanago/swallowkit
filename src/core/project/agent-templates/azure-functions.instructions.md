@@ -16,7 +16,9 @@ deterministic. Inspect boundaries before choosing an edit location.
 - Auto-generate `id`, `createdAt`, and `updatedAt` on the backend. Never trust
   client-sent values for these fields.
 - Container names use PascalCase plural form and default to `/id` as the
-  partition key unless the source-of-truth model says otherwise.
+  partition key unless the source-of-truth model says otherwise. Never change
+  an existing item's partition key value with replace or upsert; reject it or
+  delete and recreate the item explicitly.
 - Respect `requires-human` and run SwallowKit verification after changes.
 - Follow root `AGENTS.md` for the persistence contract, development seed workflow,
   runtime evidence, and local service/data safety.

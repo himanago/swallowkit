@@ -1012,6 +1012,7 @@ The partition key field **must** exist in the Zod schema. When `scaffold` detect
 - **TypeScript Functions** switch from Cosmos DB input bindings to SDK direct calls for read/update/delete operations
 - **C# Functions** use query-based document lookups instead of point reads
 - **Python Functions** use cross-partition queries for document retrieval
+- **Update endpoints** (TypeScript, C#, Python) replace the item in its existing partition and return `400` when the request body changes the partition key value. Cosmos DB partition key values are immutable; to change one, delete the item and create it again (two separate, non-atomic operations)
 - **`dev` command** creates Cosmos DB containers with the correct partition key path
 - **`dev-seeds` command** recreates containers with the correct partition key path
 

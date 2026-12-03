@@ -251,8 +251,13 @@ public sealed class TodoCrudFunctions
             var createdAt = existing["createdAt"]?.GetValue<string>() ?? DateTimeOffset.UtcNow.ToString("O");
             var payload = BuildManagedDocument(body, id, createdAt, DateTimeOffset.UtcNow.ToString("O"));
 
+            if (existing["tenantId"]?.ToJsonString() != payload["tenantId"]?.ToJsonString())
+            {
+                return await WriteJsonAsync(request, HttpStatusCode.BadRequest, new { error = "Partition key 'tenantId' cannot be changed. Delete the item and create it again with the new value.", id });
+            }
+
             using var stream = CreateJsonStream(payload);
-            var response = await container.ReplaceItemStreamAsync(stream, id, new PartitionKey(payload["tenantId"]?.GetValue<string>()));
+            var response = await container.ReplaceItemStreamAsync(stream, id, new PartitionKey(existing["tenantId"]?.GetValue<string>()));
             if (!response.IsSuccessStatusCode)
             {
                 throw new InvalidOperationException($"Cosmos replace failed with status {(int)response.StatusCode}.");
@@ -422,7 +427,10 @@ def todo_update(req: func.HttpRequest) -> func.HttpResponse:
             existing.get("createdAt") or datetime.now(timezone.utc).isoformat(),
             datetime.now(timezone.utc).isoformat(),
         )
-        container.replace_item(item=existing, body=payload)
+        # Partition key values are immutable in Cosmos DB.
+        if payload.get("tenantId") != existing.get("tenantId"):
+            return _json_response({"error": "Partition key 'tenantId' cannot be changed. Delete the item and create it again with the new value.", "id": item_id}, 400)
+        container.replace_item(item=item_id, body=payload)
         return _json_response(payload, 200)
     except exceptions.CosmosResourceNotFoundError:
         return _json_response({"error": "Todo not found", "id": item_id}, 404)
@@ -633,8 +641,13 @@ app.http('todo-update', {
         return { status: 400, jsonBody: { error: 'Validation failed', details: result.error.issues } };
       }
 
-      const pkValue = result.data.tenantId;
-      await container.items.upsert(result.data);
+      // Partition key values are immutable in Cosmos DB; upsert would create a duplicate in another partition.
+      const pkValue = existingDocument.tenantId;
+      if (result.data.tenantId !== pkValue) {
+        return { status: 400, jsonBody: { error: "Partition key 'tenantId' cannot be changed. Delete the item and create it again with the new value.", id } };
+      }
+
+      await container.item(id, pkValue).replace(result.data);
       return { status: 200, jsonBody: result.data };
     } catch (error) {
       context.error(\`Error updating item in \${containerName}:\`, error);

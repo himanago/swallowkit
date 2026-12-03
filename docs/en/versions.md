@@ -1,7 +1,12 @@
 # Documentation versions
 
-This site documents the stable SwallowKit **2.x** release, currently `2.1.1`.
+This site documents the stable SwallowKit **2.x** release, currently `2.1.2`.
 It differs from the legacy **1.x** release. Do not apply these instructions unchanged to a project created with 1.x.
+
+## Fixes in 2.1.2
+
+- Python update endpoints for models with a partition key other than `/id` no longer fail with `KeyError: '_self'` (HTTP 500). Query results from the Cosmos DB Emulator (vNext) omit `_self`, so the item is now replaced by `id`.
+- Update endpoints for models with a partition key other than `/id` reject changes to the partition key value with `400` in TypeScript, C#, and Python. Previously, TypeScript could create a duplicate item in another partition, and C#/Python returned an error that did not explain the cause. Cosmos DB partition key values are immutable; to change one, delete the item and create it again. Regenerate existing projects with `scaffold` to apply these fixes.
 
 ## Fixes in 2.1.1
 
@@ -31,10 +36,10 @@ For pnpm, initialize with `pnpm dlx swallowkit init my-app --frontend react --pa
 Inside the project, use `pnpm exec swallowkit ...`.
 Omitting the version tag also selects the stable npm release.
 
-For a reproducible version, use the explicit package selector `swallowkit@2.1.1`, for example:
+For a reproducible version, use the explicit package selector `swallowkit@2.1.2`, for example:
 
 ```sh
-npx swallowkit@2.1.1 init my-app --frontend react --package-manager npm
+npx swallowkit@2.1.2 init my-app --frontend react --package-manager npm
 ```
 Running `init` again in an existing 1.x project is not a migration procedure. Review dependency,
 configuration, and generated-file differences, then validate the migration on a separate branch.

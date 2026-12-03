@@ -332,8 +332,13 @@ app.http('${modelCamel}-update', {
         return { status: 400, jsonBody: { error: 'Validation failed', details: result.error.issues } };
       }
 
-      const pkValue = result.data.${partitionKeyField};
-      await container.items.upsert(result.data);
+      // Partition key values are immutable in Cosmos DB; upsert would create a duplicate in another partition.
+      const pkValue = existingDocument.${partitionKeyField};
+      if (result.data.${partitionKeyField} !== pkValue) {
+        return { status: 400, jsonBody: { error: ${JSON.stringify(partitionKeyChangeMessage(partitionKeyField))}, id } };
+      }
+
+      await container.item(id, pkValue).replace(result.data);
       return { status: 200, jsonBody: result.data };
     } catch (error) {
 ${authCatchBlock}      context.error(\`Error updating item in \${containerName}:\`, error);
@@ -341,6 +346,10 @@ ${authCatchBlock}      context.error(\`Error updating item in \${containerName}:
     }
   },
 });`;
+}
+
+function partitionKeyChangeMessage(partitionKeyField: string): string {
+  return `Partition key '${partitionKeyField}' cannot be changed. Delete the item and create it again with the new value.`;
 }
 
 // --- TS delete ハンドラー生成ヘルパー ---
@@ -483,10 +492,19 @@ export function generateCSharpAzureFunctionsCRUD(model: ModelInfo, authPolicy?: 
         throw new CosmosException("Item not found", HttpStatusCode.NotFound, 0, "", 0);
     }`;
 
-  // Replace / Delete の PK 解決ロジック
+  // Replace / Delete の PK 解決ロジック（Cosmos DB の PK 値は変更不可のため、既存ドキュメントの値を使う）
   const replacePkExpr = isIdPartition
     ? 'new PartitionKey(id)'
-    : `new PartitionKey(payload["${partitionKeyField}"]?.GetValue<string>())`;
+    : `new PartitionKey(existing["${partitionKeyField}"]?.GetValue<string>())`;
+
+  const partitionKeyGuard = isIdPartition
+    ? ''
+    : `
+            if (existing["${partitionKeyField}"]?.ToJsonString() != payload["${partitionKeyField}"]?.ToJsonString())
+            {
+                return await WriteJsonAsync(request, HttpStatusCode.BadRequest, new { error = "${partitionKeyChangeMessage(partitionKeyField)}", id });
+            }
+`;
 
   const deleteLogic = isIdPartition
     ? `            await container.DeleteItemAsync<JsonObject>(id, new PartitionKey(id));`
@@ -717,7 +735,7 @@ ${readItemMethod}
             var body = await ReadRequestBodyAsync(request);
             var createdAt = existing["createdAt"]?.GetValue<string>() ?? DateTimeOffset.UtcNow.ToString("O");
             var payload = BuildManagedDocument(body, id, createdAt, DateTimeOffset.UtcNow.ToString("O"));
-
+${partitionKeyGuard}
             using var stream = CreateJsonStream(payload);
             var response = await container.ReplaceItemStreamAsync(stream, id, ${replacePkExpr});
             if (!response.IsSuccessStatusCode)
@@ -832,7 +850,10 @@ export function generatePythonAzureFunctionsCRUD(model: ModelInfo, authPolicy?: 
             existing.get("createdAt") or datetime.now(timezone.utc).isoformat(),
             datetime.now(timezone.utc).isoformat(),
         )
-        container.replace_item(item=existing, body=payload)
+        # Partition key values are immutable in Cosmos DB.
+        if payload.get("${partitionKeyField}") != existing.get("${partitionKeyField}"):
+            return _json_response({"error": "${partitionKeyChangeMessage(partitionKeyField)}", "id": item_id}, 400)
+        container.replace_item(item=item_id, body=payload)
         return _json_response(payload, 200)`;
 
   const deleteBody = isIdPartition
