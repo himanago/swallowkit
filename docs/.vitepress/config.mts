@@ -1,24 +1,29 @@
 import { defineConfig } from 'vitepress';
 
+// VitePress does not prefix head links with base, so include it explicitly.
+const base = '/swallowkit/';
+
 export default defineConfig({
   title: 'SwallowKit',
   description:
     'Schema-driven application scaffolding for Next.js or React on Azure',
-  base: '/swallowkit/',
+  base,
   lastUpdated: true,
   cleanUrls: true,
   ignoreDeadLinks: [/^http:\/\/localhost/],
 
   head: [
-    ['link', { rel: 'icon', type: 'image/png', href: '/logo.png' }],
+    ['link', { rel: 'icon', href: `${base}favicon.ico`, sizes: '48x48' }],
+    ['link', { rel: 'icon', type: 'image/png', href: `${base}favicon.png`, sizes: '192x192' }],
+    ['link', { rel: 'apple-touch-icon', href: `${base}apple-touch-icon.png` }],
     ['meta', { name: 'theme-color', content: '#0078d4' }],
-    [
-      'meta',
-      {
-        name: 'og:image',
-        content: 'https://himanago.github.io/swallowkit/og-image.png',
-      },
-    ],
+    ['meta', { property: 'og:type', content: 'website' }],
+    ['meta', { property: 'og:site_name', content: 'SwallowKit' }],
+    ['meta', { property: 'og:image', content: 'https://himanago.github.io/swallowkit/og-image.png' }],
+    ['meta', { property: 'og:image:width', content: '1200' }],
+    ['meta', { property: 'og:image:height', content: '630' }],
+    ['meta', { property: 'og:image:alt', content: 'SwallowKit logo' }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
   ],
 
   themeConfig: {
