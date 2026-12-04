@@ -5,7 +5,7 @@ import * as azureCli from "../utils/azure-cli";
 import { azureCliDiagnostic, redactAzureText } from "../utils/azure-diagnostics";
 import { isDeploymentNotFound, submissionValidationErrors } from "../core/operations/provision-deployment";
 import {
-  ApplyProvisionResult, applyProvisionOperation, executeProvisionPlan, inspectProvisionOperation, planProvisionOperation, readRemoteMigrationState,
+  ApplyProvisionResult, ProvisionRun, applyProvisionOperation, executeProvisionPlan, inspectProvisionOperation, planProvisionOperation, readRemoteMigrationState,
 } from "../core/operations/provision-operations";
 import * as migrations from "../core/project/migrations";
 import { loadProvisionRun, saveProvisionRun } from "../core/project/state";
@@ -596,6 +596,57 @@ describe("provision execution, diagnosis and recovery using an az subprocess fix
     fs.writeFileSync(path.join(project, ".swallowkit", "state", "provision", `${result.runId}.json`), "{corrupt");
     await expect(applyProvisionOperation({ planId: result.runId, approve: true })).rejects.toMatchObject({ code: "invalid-provision-checkpoint" });
     expect(read().deploymentCreates).toBe(1);
+  });
+
+  (process.platform === "win32" ? it.each : it.skip.each)<[string, (root: string) => string]>([
+    ["drive casing", (root: string) => root[0].toLowerCase() + root.slice(1)],
+    ["directory casing", (root: string) => root.toUpperCase()],
+    ["forward slashes", (root: string) => root.replace(/\\/g, "/")],
+    ["normalized segments", (root: string) => `${root}\\.\\child\\..\\`],
+  ])("reads Windows checkpoints with different %s through inspect, apply and plan", async (_name, transform) => {
+    const result = await executeProvisionPlan(await planProvisionOperation(options), { approve: true });
+    const run = loadProvisionRun<ProvisionRun>(result.runId, project)!;
+    run.projectRoot = transform(path.resolve(project));
+    saveProvisionRun(run, project);
+    await expect(inspectProvisionOperation({ planId: result.runId })).resolves.toMatchObject({ outcome: "succeeded" });
+    await expect(applyProvisionOperation({ planId: result.runId, approve: true })).resolves.toMatchObject({ outcome: "succeeded" });
+    await expect(planProvisionOperation(options)).resolves.toHaveProperty("planId");
+    expect(read().deploymentCreates).toBe(1);
+  });
+
+  it.each(["another checkout", "relative path", "missing path", "non-string path"])("rejects checkpoint project roots with %s", async variant => {
+    const plan = await planProvisionOperation(options);
+    const projectRoot = variant === "another checkout" ? `${project}-other`
+      : variant === "relative path" ? "." : variant === "missing path" ? undefined : 123;
+    saveProvisionRun({
+      schemaVersion: 1, runId: plan.planId, projectRoot, plan, cursor: 0,
+      outcome: "succeeded", warnings: [], diagnostics: [], executedCommands: [],
+    }, project);
+    await expect(inspectProvisionOperation({ planId: plan.planId })).rejects.toMatchObject({ code: "invalid-provision-checkpoint" });
+    await expect(applyProvisionOperation({ planId: plan.planId, approve: true })).rejects.toMatchObject({ code: "invalid-provision-checkpoint" });
+    await expect(planProvisionOperation(options)).rejects.toMatchObject({ code: "invalid-provision-checkpoint" });
+    expect(read().deploymentCreates).toBe(0);
+  });
+
+  (process.platform === "win32" ? it : it.skip)("preserves pending-run protection when Windows checkpoint casing differs", async () => {
+    update({ states: ["Running"] });
+    const result = await executeProvisionPlan(await planProvisionOperation(options), { approve: true, waitSeconds: 0 });
+    const run = loadProvisionRun<ProvisionRun>(result.runId, project)!;
+    run.projectRoot = project.toUpperCase();
+    saveProvisionRun(run, project);
+    await expect(inspectProvisionOperation({ planId: result.runId })).resolves.toMatchObject({ outcome: "in-progress" });
+    await expect(planProvisionOperation(options)).rejects.toMatchObject({ code: "provision-run-pending" });
+    await expect(applyProvisionOperation({ planId: result.runId, approve: true, waitSeconds: 0 })).resolves.toMatchObject({ outcome: "in-progress" });
+    expect(read().deploymentCreates).toBe(1);
+  });
+
+  (process.platform === "win32" ? it.skip : it)("keeps checkpoint project root comparison case-sensitive on POSIX", async () => {
+    const plan = await planProvisionOperation(options);
+    saveProvisionRun({
+      schemaVersion: 1, runId: plan.planId, projectRoot: project.toUpperCase(), plan, cursor: 0,
+      outcome: "succeeded", warnings: [], diagnostics: [], executedCommands: [],
+    }, project);
+    await expect(planProvisionOperation(options)).rejects.toMatchObject({ code: "invalid-provision-checkpoint" });
   });
 
   it("blocks semantic checkpoint corruption even when its outcome claims success", async () => {

@@ -1,7 +1,11 @@
 # Documentation versions
 
-This site documents the stable SwallowKit **2.x** release, currently `2.1.2`.
+This site documents the stable SwallowKit **2.x** release, currently `2.1.3`.
 It differs from the legacy **1.x** release. Do not apply these instructions unchanged to a project created with 1.x.
+
+## Fixes in 2.1.3
+
+- On Windows, provision checkpoint project paths are normalized and compared without case sensitivity. CLI and MCP can inspect or resume the same checkpoint and create new provision plans even when their working directories use different drive or directory casing. Checkpoints belonging to another project remain blocked.
 
 ## Fixes in 2.1.2
 
@@ -36,10 +40,10 @@ For pnpm, initialize with `pnpm dlx swallowkit init my-app --frontend react --pa
 Inside the project, use `pnpm exec swallowkit ...`.
 Omitting the version tag also selects the stable npm release.
 
-For a reproducible version, use the explicit package selector `swallowkit@2.1.2`, for example:
+For a reproducible version, use the explicit package selector `swallowkit@2.1.3`, for example:
 
 ```sh
-npx swallowkit@2.1.2 init my-app --frontend react --package-manager npm
+npx swallowkit@2.1.3 init my-app --frontend react --package-manager npm
 ```
 Running `init` again in an existing 1.x project is not a migration procedure. Review dependency,
 configuration, and generated-file differences, then validate the migration on a separate branch.

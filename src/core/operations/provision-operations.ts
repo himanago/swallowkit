@@ -902,13 +902,22 @@ function resultForRun(run: ProvisionRun, outcome = run.outcome, interrupted?: No
   };
 }
 
+function checkpointProjectRootMatches(recordedRoot: unknown, projectRoot: string): boolean {
+  if (typeof recordedRoot !== "string" || !path.isAbsolute(recordedRoot)) return false;
+  const resolvedRoot = path.resolve(projectRoot);
+  // Windows CLI and MCP processes can use different drive/directory casing.
+  return process.platform === "win32"
+    ? path.resolve(recordedRoot).toLowerCase() === resolvedRoot.toLowerCase()
+    : recordedRoot === resolvedRoot;
+}
+
 function readRun(runId: string, projectRoot: string): ProvisionRun | null {
   let run: ProvisionRun | null;
   try { run = loadProvisionRun<ProvisionRun>(runId, projectRoot); } catch {
     throw new MachineCommandError("invalid-provision-checkpoint", "The execution checkpoint cannot be read. Do not re-submit Bicep; inspect the original deployment first.", { runId }, "blocked");
   }
   if (run && (run.schemaVersion !== 1 || run.runId !== runId || run.plan?.planId !== runId
-    || run.projectRoot !== path.resolve(projectRoot) || !Number.isInteger(run.cursor)
+    || !checkpointProjectRootMatches(run.projectRoot, projectRoot) || !Number.isInteger(run.cursor)
     || !Array.isArray(run.plan.commandSpecs) || !run.plan.fingerprints
     || !Array.isArray(run.warnings) || !Array.isArray(run.diagnostics) || !Array.isArray(run.executedCommands)
     || !["succeeded", "in-progress", "unknown", "partial", "failed"].includes(run.outcome)

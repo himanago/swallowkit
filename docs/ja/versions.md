@@ -1,8 +1,12 @@
 # 対象バージョン
 
-このサイトは SwallowKit **2.x** 安定版（現在は `2.1.2`）の仕様を説明しています。
+このサイトは SwallowKit **2.x** 安定版（現在は `2.1.3`）の仕様を説明しています。
 旧系列の **1.x** とは仕様が異なります。
 1.x で作成したプロジェクトに、このサイトの手順をそのまま適用しないでください。
+
+## 2.1.3 の修正
+
+- Windows では provision の checkpoint に記録されたプロジェクトパスを正規化し、大小文字を区別せずに比較するようにしました。CLI と MCP の作業ディレクトリでドライブ名やディレクトリ名の大小文字が異なっても、同じ checkpoint の確認・再開と新しい provision 計画の作成ができます。別プロジェクトの checkpoint は引き続き拒否します。
 
 ## 2.1.2 の修正
 
@@ -37,10 +41,10 @@ pnpm を使う場合は、初期化を `pnpm dlx swallowkit init my-app --fronte
 作成したプロジェクト内では `pnpm exec swallowkit ...` を使ってください。
 バージョンタグを省略しても npm の安定版を取得します。
 
-同じバージョンで再現する場合は、パッケージセレクター `swallowkit@2.1.2` を明示します。例:
+同じバージョンで再現する場合は、パッケージセレクター `swallowkit@2.1.3` を明示します。例:
 
 ```sh
-npx swallowkit@2.1.2 init my-app --frontend react --package-manager npm
+npx swallowkit@2.1.3 init my-app --frontend react --package-manager npm
 ```
 既存の 1.x プロジェクトへの `init` の再実行は移行手順ではありません。依存関係、設定、生成物の差分を確認し、別の作業ブランチで移行を検証してください。
 
