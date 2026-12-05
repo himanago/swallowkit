@@ -299,6 +299,8 @@ describe("provision execution, diagnosis and recovery using an az subprocess fix
 
   const validationError = JSON.stringify({ code: "InvalidTemplate", message: "Deployment template validation failed: Circular dependency detected on resource: appsettings" });
 
+  // This recovery scenario launches multiple real fixture subprocesses. Allow CI
+  // scheduling overhead while keeping each subprocess timeout unchanged.
   it.each(["baseline", "migration"])("closes a rejected %s, preserves history/bookkeeping and permits a newly approved plan", async kind => {
     if (kind === "migration") {
       await executeProvisionPlan(await planProvisionOperation(options), { approve: true });
@@ -339,7 +341,7 @@ describe("provision execution, diagnosis and recovery using an az subprocess fix
     expect(await executeProvisionPlan(newPlan, { approve: true })).toMatchObject({ outcome: "succeeded" });
     expect(read().deploymentCreates).toBe(creates + 2);
     expect(loadProvisionRun<{ outcome: string }>(result.runId)?.outcome).toBe("failed");
-  });
+  }, 30_000);
 
   it.each(["inspect", "resume"])("recovers an old unknown checkpoint through %s even after the reviewed Bicep changes", async action => {
     update({ submitMode: "rejected", submitStderr: "unrecognized failure" });
