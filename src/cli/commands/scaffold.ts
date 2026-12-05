@@ -3,6 +3,7 @@
  * Zod モデルから Azure Functions、BFF、選択したフロントエンドの CRUD を生成
  */
 
+import { configureUI, modelUI, modelUIPath } from '../../core/scaffold/ui-config';
 import * as fs from "fs";
 import * as path from "path";
 import { writeReactAuthTransport } from "../../core/operations/react-auth-transport";
@@ -54,7 +55,7 @@ import {
   SchemaAnalysisSnapshot,
 } from "../../core/operations/file-session";
 import { generateModelContainerMigration } from "../../core/operations/migration-generator";
-import { recordSessionOperations } from "../../core/project/artifacts";
+import { loadArtifactLedger, recordSessionOperations } from "../../core/project/artifacts";
 import { updateSharedIndex } from "../../core/operations/create-model";
 
 const SCAFFOLD_GENERATOR = "scaffold";
@@ -113,12 +114,28 @@ function runSpawnSyncCommand(command: string, args: string[], cwd: string): void
   }
 }
 
-export async function scaffoldCommand(options: ScaffoldOptions) {
+export async function scaffoldCommand(options: ScaffoldOptions): Promise<void> {
   // SwallowKit プロジェクトディレクトリかどうかを検証
   ensureSwallowKitProject("scaffold");
 
   const configValidation = validateConfig(getFullConfig());
-  if (!configValidation.valid) throw new Error(`Invalid SwallowKit configuration:\n${configValidation.errors.map(error => `- ${error}`).join("\n")}`);
+  if (!configValidation.valid) {
+    const message = `Invalid SwallowKit configuration:\n${configValidation.errors.map(error => `- ${error}`).join("\n")}`;
+    if (configValidation.errors.some(error => error.startsWith('ui'))) throw new MachineCommandError('invalid-ui-configuration', message, { errors: configValidation.errors }, 'blocked');
+    throw new Error(message);
+  }
+
+  // Configured UI changes always use the same approval gate, including direct scaffold.
+  const hasCustomizedUI = loadArtifactLedger()?.artifacts.some(record => {
+    if (record.generator !== SCAFFOLD_GENERATOR || !record.sourceModel) return false;
+    const prefix = record.path.startsWith('src/pages/') ? 'src/pages/' : record.path.startsWith('app/') && !record.path.startsWith('app/api/') ? 'app/' : undefined;
+    return prefix && !record.path.startsWith(`${prefix}${toKebabCase(record.sourceModel)}/`);
+  });
+  if ((getFullConfig().ui || hasCustomizedUI) && !options.apiOnly && !getActiveFileSession() && !options.expectedSchemaAnalysis) {
+    const { applyScaffoldOperation } = await import('../../core/operations/scaffold-apply');
+    await applyScaffoldOperation(options);
+    return;
+  }
 
   // Plan(dry-run) や Apply からセッションが供給される。単体実行時は commit セッションを生成。
   const session = getActiveFileSession() ?? new FileOperationSession("commit");
@@ -173,6 +190,16 @@ export async function scaffoldCommand(options: ScaffoldOptions) {
 
     const backendLanguage = getBackendLanguage();
     const frontend = getFrontendFramework();
+    if (!options.apiOnly && getFullConfig().ui) {
+      const prefix = frontend === 'react' ? 'src/pages/' : 'app/';
+      const target = modelUIPath(getFullConfig(), modelInfo.name).toLowerCase();
+      for (const record of loadArtifactLedger()?.artifacts ?? []) {
+        if (record.generator !== SCAFFOLD_GENERATOR || record.sourceModel === modelInfo.name || !record.sourceModel || !record.path.startsWith(prefix) || record.path.startsWith('app/api/') || !record.path.endsWith('/page.tsx')) continue;
+        if (record.path.includes('/[id]/') || record.path.endsWith('/new/page.tsx')) continue;
+        const other = '/' + record.path.slice(prefix.length, -'/page.tsx'.length).toLowerCase();
+        if (target === other || target.startsWith(other + '/') || other.startsWith(target + '/')) throw new MachineCommandError('ui-route-conflict', `UI base ${target} overlaps generated model ${record.sourceModel} at ${other}; choose a distinct basePath.`, undefined, 'blocked');
+      }
+    }
     const apiDir = options.apiDir || (frontend === "react" ? "bff" : "app/api");
     console.log(`🧠 Backend language: ${backendLanguage}`);
     
@@ -289,7 +316,7 @@ export async function scaffoldCommand(options: ScaffoldOptions) {
     console.log("\n📝 Next steps:");
     console.log(`  1. Review generated files in ${describeFunctionsOutputPath(functionsDir, backendLanguage)} and ${apiDir}/`);
     if (!options.apiOnly) {
-      console.log(`  2. Check the generated UI pages in ${frontend === "react" ? "src/pages" : "app"}/${toKebabCase(modelInfo.name)}/`);
+      console.log(`  2. Check the generated UI pages in ${frontend === "react" ? "src/pages" : "app"}/${modelUIPath(getFullConfig(), modelInfo.name).slice(1)}/`);
       console.log("  3. Navigate to the model from the homepage menu");
     }
     if (backendLanguage !== "typescript") {
@@ -310,7 +337,7 @@ export async function scaffoldCommand(options: ScaffoldOptions) {
 }
 
 function applyExternalTokenFetchToGeneratedUi(modelInfo: ModelInfo, session: FileOperationSession, importPath = '@/lib/auth/authenticated-fetch'): void {
-  const uiPrefix = `${getFrontendFramework() === "react" ? "src/pages" : "app"}/${toKebabCase(modelInfo.name)}/`;
+  const uiPrefix = `${getFrontendFramework() === "react" ? "src/pages" : "app"}/${modelUIPath(getFullConfig(), modelInfo.name).slice(1)}/`;
   for (const operation of session.operations) {
     if (!operation.path.startsWith(uiPrefix) || !operation.path.endsWith('.tsx') || operation.action === 'delete') continue;
     let content = session.readFile(operation.absolutePath);
@@ -979,7 +1006,9 @@ export async function generateUIComponents(modelInfo: ModelInfo, sharedPackageNa
   const react = getFrontendFramework() === "react";
 
   // Create directory structure: app/[model]/
-  const modelDir = path.join(cwd, react ? path.join("src", "pages") : "app", modelKebab);
+  const ui = modelUI(getFullConfig(), modelInfo.name);
+  const uiPath = modelUIPath(getFullConfig(), modelInfo.name);
+  const modelDir = path.join(cwd, react ? path.join("src", "pages") : "app", uiPath.slice(1));
   const componentsDir = path.join(modelDir, "_components");
   const newDir = path.join(modelDir, "new");
   const idDir = path.join(modelDir, "[id]");
@@ -994,16 +1023,59 @@ export async function generateUIComponents(modelInfo: ModelInfo, sharedPackageNa
   const authLayout = generateAuthLayout(modelInfo, authOptions);
 
   const meta = { ownership: "managed" as const, generator: SCAFFOLD_GENERATOR, sourceModel: modelInfo.name };
-  const adapt = react ? adaptReactPage : (source: string) => source;
-  session.writeFile(path.join(modelDir, "page.tsx"), adapt(listPage), meta);
-  session.writeFile(path.join(idDir, "page.tsx"), adapt(detailPage), meta);
-  session.writeFile(path.join(componentsDir, `${modelName}Form.tsx`), adapt(formComponent), meta);
-  session.writeFile(path.join(newDir, "page.tsx"), adapt(newPage), meta);
-  session.writeFile(path.join(editDir, "page.tsx"), adapt(editPage), meta);
+  const adapt = (source: string, page: 'list' | 'detail' | 'form' | 'new' | 'edit') => {
+    const configured = Object.keys(ui).length ? configureUI(source, page, modelName, ui) : source;
+    return react ? adaptReactPage(configured) : configured;
+  };
+  session.writeFile(path.join(modelDir, "page.tsx"), adapt(listPage, 'list'), meta);
+  session.writeFile(path.join(idDir, "page.tsx"), adapt(detailPage, 'detail'), meta);
+  session.writeFile(path.join(componentsDir, `${modelName}Form.tsx`), adapt(formComponent, 'form'), meta);
+  session.writeFile(path.join(newDir, "page.tsx"), adapt(newPage, 'new'), meta);
+  session.writeFile(path.join(editDir, "page.tsx"), adapt(editPage, 'edit'), meta);
   if (authLayout) {
     session.writeFile(path.join(modelDir, "layout.tsx"), authLayout, meta);
   }
-  if (react) session.writeFile(path.join(modelDir, "routes.tsx"), generateReactModelRoutes(modelInfo, authOptions), meta);
+  if (react) session.writeFile(path.join(modelDir, "routes.tsx"), generateReactModelRoutes(modelInfo, authOptions, uiPath), meta);
+
+  // Remove only known model artifacts outside the new route; never walk/delete a directory.
+  const prefix = react ? 'src/pages/' : 'app/';
+  const currentPaths = new Set(session.operations.filter(op => op.sourceModel === modelName && op.path.startsWith(prefix)).map(op => op.path));
+  const ledger = loadArtifactLedger(cwd);
+  session.registerInput(path.join(cwd, '.swallowkit/artifacts.json'));
+  const previous = (ledger?.artifacts ?? []).filter(record => record.generator === SCAFFOLD_GENERATOR && record.sourceModel === modelName && record.path.startsWith(prefix) && !record.path.startsWith('app/api/') && !currentPaths.has(record.path) && path.resolve(cwd, record.path).startsWith(path.resolve(cwd, prefix) + path.sep));
+  // Pre-ledger projects: propose only the exact legacy CRUD files, with unknown-provenance approval.
+  if (uiPath !== `/${modelKebab}`) {
+    for (const suffix of ['page.tsx', '[id]/page.tsx', 'new/page.tsx', '[id]/edit/page.tsx', `_components/${modelName}Form.tsx`, 'layout.tsx', ...(react ? ['routes.tsx'] : [])]) {
+      const relative = `${prefix}${modelKebab}/${suffix}`;
+      if (!previous.some(record => record.path === relative) && !currentPaths.has(relative) && session.fileExists(path.join(cwd, relative))) previous.push({ path: relative } as typeof previous[number]);
+    }
+  }
+  for (const record of previous) {
+    if (!session.fileExists(path.join(cwd, record.path))) continue;
+    session.addWarning(`ui-route-migration: delete ${record.path}; new UI base ${uiPath} (${path.relative(cwd, modelDir).replace(/\\/g, '/')}). Old URLs return 404; add application-owned redirects if required. Deletion conflicts require approval.`);
+    session.deleteFile(path.join(cwd, record.path), meta);
+  }
+  // SWA uses first-match rules: insert exact root and slash-delimited descendants before broad rules.
+  const normalizedAuth = getNormalizedAuthConfig();
+  if (Object.keys(ui).length && normalizedAuth && Object.keys(normalizedAuth.schemes).length > 0 && Object.values(normalizedAuth.schemes).every(scheme => scheme.provider === 'swa')) {
+    const swaPath = path.join(cwd, 'staticwebapp.config.json');
+    if (session.fileExists(swaPath)) {
+      const swa = JSON.parse(session.readFile(swaPath));
+      const routes = swa.routes ?? [];
+      const targets = [uiPath, `${uiPath}/*`];
+      const specific = routes.filter((rule: { route: string }) => rule.route === uiPath || rule.route.startsWith(uiPath + '/'));
+      const other = routes.filter((rule: { route: string }) => !specific.includes(rule));
+      const inherited = routes.find((rule: { route: string; allowedRoles?: string[] }) => targets.includes(rule.route) && rule.allowedRoles)?.allowedRoles;
+      // Existing application restrictions and specific child rules take precedence.
+      const policy = authOptions?.authPolicy;
+      const read = policy?.read ?? policy?.policy ?? policy?.roles;
+      const allowedRoles = inherited ?? (Array.isArray(read) ? (read.length ? read : undefined) : typeof read === 'string' ? normalizedAuth.authorization.policies[read]?.roles : undefined) ?? ['authenticated'];
+      swa.routes = [...specific.filter((rule: { route: string }) => rule.route !== `${uiPath}/*`),
+        ...targets.filter(route => !specific.some((rule: { route: string }) => rule.route === route)).map(route => ({ route, allowedRoles })),
+        ...specific.filter((rule: { route: string }) => rule.route === `${uiPath}/*`), ...other];
+      session.writeFile(swaPath, JSON.stringify(swa, null, 2) + '\n', { ownership: 'extension-point', generator: SCAFFOLD_GENERATOR });
+    }
+  }
 
   console.log(`✅ Created: ${path.join(modelDir, "page.tsx")}`);
   console.log(`✅ Created: ${path.join(idDir, "page.tsx")}`);
@@ -1021,7 +1093,6 @@ export async function generateUIComponents(modelInfo: ModelInfo, sharedPackageNa
 async function updateNavigationMenu(modelInfo: any, session: FileOperationSession): Promise<void> {
   console.log("\n📋 Updating navigation menu...");
 
-  const modelKebab = toKebabCase(modelInfo.name);
   const cwd = process.cwd();
 
   // Update scaffold config
@@ -1054,17 +1125,16 @@ async function updateNavigationMenu(modelInfo: any, session: FileOperationSessio
   }
 
   // Check if model already exists
-  if (models.find(m => m.name === modelInfo.name)) {
+  const existingModel = models.find(m => m.name === modelInfo.name);
+  const uiPath = modelUIPath(getFullConfig(), modelInfo.name);
+  if (existingModel && existingModel.path === uiPath) {
     console.log(`ℹ️  ${modelInfo.name} already in navigation menu`);
     return;
   }
 
   // Add new model
-  models.push({
-    name: modelInfo.name,
-    path: `/${modelKebab}`,
-    label: modelInfo.displayName
-  });
+  if (existingModel) existingModel.path = uiPath;
+  else models.push({ name: modelInfo.name, path: uiPath, label: modelInfo.displayName });
 
   // Generate new scaffold-config.ts content
   const newConfigContent = `export interface ScaffoldModel {

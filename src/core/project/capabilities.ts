@@ -46,6 +46,7 @@ export interface CapabilitiesContract {
     };
   };
   generatedCrud: {
+    uiConfiguration: { configPath: string; modelKey: string; basePath: string; classNames: string[]; classNamesBehavior: string; navigation: string[]; idPlaceholder: string; migration: string[]; example: unknown };
     guarantees: string[];
     notGuaranteed: string[];
     guidance: string[];
@@ -194,6 +195,17 @@ export function inspectCapabilities(): CapabilitiesContract {
       },
     },
     generatedCrud: {
+      uiConfiguration: {
+        configPath: 'swallowkit.config.js or swallowkit.config.json: ui.models',
+        modelKey: 'PascalCase schema model name, e.g. EditorialBrief',
+        basePath: 'Optional absolute static path, e.g. /owner/editorial-brief; no trailing slash, reserved paths, or overlapping model paths. Default: kebab-case model name. UI only; BFF/Functions/Cosmos contracts unchanged. Next.js App Router inherits app/owner/layout.tsx. React shares route/theme/navigation settings; parent layouts use React Router composition.',
+        classNames: ['container', 'heading', 'panel', 'table', 'tableHead', 'row', 'headerCell', 'cell', 'label', 'input', 'button', 'link', 'error', 'text', 'form'],
+        classNamesBehavior: 'Optional classNames replaces all generated utility classes; unspecified slots become empty. Load application-owned CSS through a layout/global entry. Button-shaped links use link. Themed server errors render inline; delete confirmation uses the browser dialog.',
+        navigation: ['listBack', 'detailBack', 'createCancel', 'createSuccess', 'editCancel', 'editSuccess'],
+        idPlaceholder: '{id} is supported only in detailBack/editCancel/editSuccess and is encoded with encodeURIComponent. All targets must be same-origin static paths. Defaults: listBack=/, other targets=list. Delete updates the list row or returns to list.',
+        migration: ['Edit ui.models.ModelName in the project config.', 'swallowkit plan scaffold editorial-brief', 'Review creates, updates, old UI deletes, conflicts and requiresApproval. Modified/untracked files require --approve; fingerprints reject stale plans.', 'swallowkit apply scaffold --plan <planId> [--approve]', 'Old URLs return 404. For compatibility add application-owned Next.js redirects in next.config.ts; protect exact old/new paths and slash-delimited descendants before broad SWA rules. Do not edit generated CRUD files.'],
+        example: { ui: { models: { EditorialBrief: { basePath: '/owner/editorial-brief', classNames: { heading: 'editor-heading', input: 'editor-input', link: 'editor-link' }, navigation: { listBack: '/owner', detailBack: '/owner/editorial-brief', createCancel: '/owner/editorial-brief', createSuccess: '/owner/editorial-brief', editCancel: '/owner/editorial-brief/{id}', editSuccess: '/owner/editorial-brief/{id}' } } } } },
+      },
       guarantees: [
         "Generated CRUD endpoints enforce the model's authPolicy (authentication + role checks).",
         "Zod validation runs before persistence.",

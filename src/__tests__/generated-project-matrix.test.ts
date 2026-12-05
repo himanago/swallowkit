@@ -107,6 +107,7 @@ interface MatrixCase {
   policy: PolicyId;
   /** init writes swallowkit.config.js; swallowkit.config.json is also supported and takes precedence. */
   configFormat?: "js" | "json";
+  customUI?: boolean;
 }
 
 /** The contract: either a precise prerequisite error, or a project that compiles. */
@@ -147,6 +148,14 @@ for (const backend of ["typescript", "csharp", "python"] as const) {
   for (const auth of [setup("legacy-swa"), setup("legacy-custom-jwt"), setup("named-swa"), setup("named-custom-jwt")]) {
     const policy: PolicyId = auth.kind === "named" ? "rw-named" : "rw-roles";
     CASES.push({ name: `react/${backend}/${auth.id}/${policy}/json-config`, frontend: "react", backend, auth, policy, configFormat: "json" });
+  }
+}
+
+for (const frontend of ['nextjs', 'react'] as const) {
+  for (const backend of ['typescript', 'python', 'csharp'] as const) {
+    for (const auth of [setup('no-auth'), setup('legacy-external-token'), setup('named-swa')]) {
+      CASES.push({ name: `${frontend}/${backend}/${auth.id}/custom-ui`, frontend, backend, auth, policy: auth.kind === 'named' ? 'named' : 'none', customUI: true });
+    }
   }
 }
 
@@ -655,6 +664,10 @@ describe("generated project matrix", () => {
           process.chdir(root);
           mockNativeToolchainValidation();
           await applyAuth(root, testCase.auth);
+          if (testCase.customUI) {
+            const configPath = path.join(root, 'swallowkit.config.js');
+            fs.appendFileSync(configPath, "\nmodule.exports.ui = { models: { ProbeItem: { basePath: '/owner/probes', classNames: { input: 'app-input', heading: 'app-heading' }, navigation: { listBack: '/owner', editCancel: '/owner/probes/{id}', editSuccess: '/owner/probes/{id}' } } } };\n");
+          }
           const policy = POLICIES[testCase.policy];
           write(path.join(root, "shared", "models", "probe-item.ts"), `${MODEL_SOURCE}${policy ? `export const authPolicy = ${policy};\n` : ""}`);
           const before = snapshotTree(root);
@@ -1205,6 +1218,140 @@ print('ok')`;
       fs.appendFileSync(path.join(root, 'shared', 'contracts', 'common.ts'), '\n// stale-plan regression\n');
       const stale = await runMachine(['apply', 'scaffold', '--plan', before.data.planId]);
       expect(stale.status).toBe('blocked');
+    } finally {
+      process.chdir(previousCwd);
+      quiet.mockRestore();
+      if (!process.env.SWALLOWKIT_KEEP_MATRIX) fs.rmSync(directory, { recursive: true, force: true });
+    }
+  }, 5 * 60 * 1000);
+});
+
+
+describe.each(['nextjs', 'react'] as const)('CRUD UI integration %s', frontend => {
+  it('blocks invalid UI settings before any write and migrates a pre-ledger model with approval', async () => {
+    const previousCwd = process.cwd();
+    const directory = fs.mkdtempSync(path.join(repoRoot, '.tmp-crud-ui-legacy-'));
+    const root = path.join(directory, PROJECT);
+    const quiet = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await createSkeleton(root, frontend, 'typescript', 'json');
+      process.chdir(root);
+      write(path.join(root, 'shared/models/probe-item.ts'), MODEL_SOURCE);
+      const initial = await runMachine(['plan', 'scaffold', 'probe-item', '--skip-infra']);
+      expect((await runMachine(['apply', 'scaffold', '--plan', initial.data.planId])).ok).toBe(true);
+      fs.unlinkSync(path.join(root, '.swallowkit/artifacts.json'));
+      const configPath = path.join(root, 'swallowkit.config.json');
+      const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+      config.ui = { models: { ProbeItem: { basePath: '/api/probeItem' } } };
+      write(configPath, JSON.stringify(config));
+      const before = snapshotTree(root);
+      const invalid = await runMachine(['plan', 'scaffold', 'probe-item', '--skip-infra']);
+      expect(invalid.status).toBe('blocked');
+      expect(invalid.error.code).toBe('invalid-ui-configuration');
+      expect(snapshotTree(root)).toEqual(before);
+      config.ui.models.ProbeItem.basePath = '/owner/legacy-probe';
+      write(configPath, JSON.stringify(config));
+      const prefix = frontend === 'react' ? 'src/pages' : 'app';
+      const note = path.join(root, prefix, 'probe-item/notes.txt');
+      write(note, 'application-owned note');
+      const migration = await runMachine(['plan', 'scaffold', 'probe-item', '--skip-infra']);
+      expect(migration.ok).toBe(true);
+      expect(migration.data.conflicts).toContainEqual(expect.objectContaining({ action: 'delete', path: `${prefix}/probe-item/page.tsx`, conflictReason: 'unknown-provenance' }));
+      expect((await runMachine(['apply', 'scaffold', '--plan', migration.data.planId])).status).toBe('requires-human');
+      expect((await runMachine(['apply', 'scaffold', '--plan', migration.data.planId, '--approve'])).ok).toBe(true);
+      expect(fs.readFileSync(note, 'utf-8')).toBe('application-owned note');
+      // Removing the setting also moves tracked UI back through the same generation path.
+      delete config.ui;
+      write(configPath, JSON.stringify(config));
+      const reset = await runMachine(['plan', 'scaffold', 'probe-item', '--skip-infra']);
+      expect(reset.data.operations).toContainEqual(expect.objectContaining({ action: 'delete', path: `${prefix}/owner/legacy-probe/page.tsx` }));
+      expect((await runMachine(['apply', 'scaffold', '--plan', reset.data.planId])).ok).toBe(true);
+      expect(fs.existsSync(path.join(root, prefix, 'probe-item/page.tsx'))).toBe(true);
+    } finally {
+      process.chdir(previousCwd);
+      quiet.mockRestore();
+      if (!process.env.SWALLOWKIT_KEEP_MATRIX) fs.rmSync(directory, { recursive: true, force: true });
+    }
+  }, 5 * 60 * 1000);
+  it('migrates existing CRUD into owner routes, preserves app files/API/auth and compiles', async () => {
+    const previousCwd = process.cwd();
+    const directory = fs.mkdtempSync(path.join(repoRoot, '.tmp-crud-ui-'));
+    const root = path.join(directory, PROJECT);
+    const quiet = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      await createSkeleton(root, frontend, 'typescript', 'json');
+      process.chdir(root);
+      await applyAuth(root, setup('legacy-swa'));
+      write(path.join(root, 'shared/models/probe-item.ts'), MODEL_SOURCE + "export const authPolicy = { roles: ['admin'] };\n");
+      const first = await runMachine(['plan', 'scaffold', 'probe-item', '--skip-infra']);
+      expect(first.ok).toBe(true);
+      expect((await runMachine(['apply', 'scaffold', '--plan', first.data.planId])).ok).toBe(true);
+      const prefix = frontend === 'react' ? 'src/pages' : 'app';
+      const old = path.join(root, prefix, 'probe-item/page.tsx');
+      const bff = path.join(root, frontend === 'react' ? 'bff/src/probeItem/index.ts' : 'app/api/probeItem/route.ts');
+      const apiBefore = fs.readFileSync(bff, 'utf-8');
+      const configPath = path.join(root, 'swallowkit.config.json');
+      const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+      config.ui = { models: { ProbeItem: {
+        basePath: '/owner/editorial-brief',
+        classNames: { heading: 'owner-heading', input: 'owner-input', link: 'owner-link', panel: 'owner-panel', error: 'owner-error' },
+        navigation: { listBack: '/owner', detailBack: '/owner/editorial-brief', createCancel: '/owner/editorial-brief', createSuccess: '/owner/editorial-brief', editCancel: '/owner/editorial-brief/{id}', editSuccess: '/owner/editorial-brief/{id}' },
+      } } };
+      write(configPath, JSON.stringify(config));
+      const ownerLayout = path.join(root, prefix, 'owner/layout.tsx');
+      const ownerSource = "import type { ReactNode } from 'react'; export default function Owner({ children }: { children: ReactNode }) { return <main className=\"owner-shell\">{children}</main>; }";
+      write(ownerLayout, ownerSource);
+      // Both ends of a migration obey provenance/approval, including deletes.
+      fs.appendFileSync(old, '\n// local customization\n');
+      const swaPath = path.join(root, 'staticwebapp.config.json');
+      const beforeSwa = JSON.parse(fs.readFileSync(swaPath, 'utf-8'));
+      beforeSwa.routes.unshift({ route: '/probe-item', allowedRoles: ['admin'] }, { route: '/probe-item/*', allowedRoles: ['admin'] }, { route: '/owner/editorial-brief/preview', allowedRoles: ['reviewer'] });
+      write(swaPath, JSON.stringify(beforeSwa));
+      const target = path.join(root, prefix, 'owner/editorial-brief/page.tsx');
+      write(target, '// application-owned destination\n');
+      const migration = await runMachine(['plan', 'scaffold', 'probe-item', '--skip-infra']);
+      expect(migration.ok).toBe(true);
+      expect(migration.data.requiresApproval).toBe(true);
+      expect(migration.data.conflicts).toEqual(expect.arrayContaining([
+        expect.objectContaining({ path: `${prefix}/probe-item/page.tsx`, action: 'delete', conflictReason: 'modified-after-generation' }),
+        expect.objectContaining({ path: `${prefix}/owner/editorial-brief/page.tsx`, action: 'overwrite', conflictReason: 'unknown-provenance' }),
+      ]));
+      expect(migration.data.warnings.join(' ')).toContain('ui-route-migration');
+      const blocked = await runMachine(['apply', 'scaffold', '--plan', migration.data.planId]);
+      expect(blocked.status).toBe('requires-human');
+      expect(fs.readFileSync(target, 'utf-8')).toBe('// application-owned destination\n');
+      expect(fs.existsSync(old)).toBe(true);
+      const applied = await runMachine(['apply', 'scaffold', '--plan', migration.data.planId, '--approve']);
+      expect(applied.ok).toBe(true);
+      expect(fs.existsSync(old)).toBe(false);
+      expect(fs.readFileSync(ownerLayout, 'utf-8')).toBe(ownerSource);
+      expect(fs.readFileSync(bff, 'utf-8')).toBe(apiBefore);
+      const base = path.dirname(target);
+      for (const file of ['page.tsx', 'new/page.tsx', '[id]/page.tsx', '[id]/edit/page.tsx']) expect(fs.readFileSync(path.join(base, file), 'utf-8')).toContain('owner-heading');
+      const form = fs.readFileSync(path.join(base, '_components/ProbeItemForm.tsx'), 'utf-8');
+      expect(form).toContain('encodeURIComponent(initialData!.id)');
+      expect(form).toContain('/api/probeItem');
+      expect(form).toContain('owner-input');
+      expect(form).not.toContain('dark:');
+      if (frontend === 'react') expect(fs.readFileSync(path.join(base, 'routes.tsx'), 'utf-8')).toContain('"/owner/editorial-brief"');
+      const swa = JSON.parse(fs.readFileSync(path.join(root, 'staticwebapp.config.json'), 'utf-8'));
+      expect(swa.routes.slice(0, 3)).toEqual([
+        { route: '/owner/editorial-brief/preview', allowedRoles: ['reviewer'] },
+        { route: '/owner/editorial-brief', allowedRoles: ['admin'] },
+        { route: '/owner/editorial-brief/*', allowedRoles: ['admin'] },
+      ]);
+      expect(swa.routes).toEqual(expect.arrayContaining([{ route: '/probe-item', allowedRoles: ['admin'] }, { route: '/probe-item/*', allowedRoles: ['admin'] }]));
+      const sharedIndex = path.join(root, 'shared/index.ts');
+      expect(typecheck(path.join(root, 'tsconfig.json'), sharedIndex)).toEqual([]);
+      expect(typecheck(path.join(root, 'functions/tsconfig.json'), sharedIndex)).toEqual([]);
+      if (frontend === 'react') expect(typecheck(path.join(root, 'bff/tsconfig.json'), sharedIndex, { '@azure/functions': path.join(repoRoot, 'node_modules/azure-functions-v3') })).toEqual([]);
+      const replan = await runMachine(['plan', 'scaffold', 'probe-item', '--skip-infra']);
+      expect(replan.ok).toBe(true);
+      expect(replan.data.operations.filter((op: any) => !['skip', 'append'].includes(op.action))).toEqual([]);
+      // Configuration is a plan input: changing navigation invalidates approval.
+      config.ui.models.ProbeItem.navigation.listBack = '/dashboard';
+      write(configPath, JSON.stringify(config));
+      expect((await runMachine(['apply', 'scaffold', '--plan', replan.data.planId])).error.code).toBe('stale-plan');
     } finally {
       process.chdir(previousCwd);
       quiet.mockRestore();

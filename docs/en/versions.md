@@ -1,7 +1,14 @@
 # Documentation versions
 
-This site documents the stable SwallowKit **2.x** release, currently `2.1.3`.
+This site documents the stable SwallowKit **2.x** release, currently `2.2.0`.
 It differs from the legacy **1.x** release. Do not apply these instructions unchanged to a project created with 1.x.
+
+## New in 2.2.0
+
+- Integrate generated Next.js App Router CRUD into existing layouts with per-model `ui.models.ModelName.basePath`. React supports the same UI paths, theme classes, and navigation settings through React Router.
+- Apply application-owned CSS with `classNames` and configure list/detail back links and create/edit cancel and success destinations with `navigation`. Record IDs in detail targets are URL-encoded. BFF, Functions, Cosmos, validation, and authorization contracts remain unchanged.
+- Migrate existing model UI with standard `plan scaffold` / `apply scaffold`. Plans show old UI deletions, new paths, conflicts, and approval requirements; modified and untracked files remain protected. Pure SWA authentication protects exact UI roots and slash-delimited descendants while preserving specific child restrictions.
+- See the [scaffold integration guide](./scaffold-guide.md#integrate-crud-into-application-layouts-and-themes), the `examples/crud-ui-integration` sample, and `machine inspect capabilities` for the complete configuration and migration workflow. Projects without UI settings retain their existing output and default behavior.
 
 ## Fixes in 2.1.3
 
@@ -40,10 +47,10 @@ For pnpm, initialize with `pnpm dlx swallowkit init my-app --frontend react --pa
 Inside the project, use `pnpm exec swallowkit ...`.
 Omitting the version tag also selects the stable npm release.
 
-For a reproducible version, use the explicit package selector `swallowkit@2.1.3`, for example:
+For a reproducible version, use the explicit package selector `swallowkit@2.2.0`, for example:
 
 ```sh
-npx swallowkit@2.1.3 init my-app --frontend react --package-manager npm
+npx swallowkit@2.2.0 init my-app --frontend react --package-manager npm
 ```
 Running `init` again in an existing 1.x project is not a migration procedure. Review dependency,
 configuration, and generated-file differences, then validate the migration on a separate branch.

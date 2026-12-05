@@ -509,3 +509,9 @@ worktree 内にいるというだけで分離済みと判断せず、解決済�
 - plan/apply の検査や、人の承認が必要な手順を迂回する。
 - 生成されるレイヤー間でモデル定義を重複させる。
 - バックエンドの業務ロジックを BFF に移す。
+
+
+<!-- source-section: CRUD UI integration -->
+## CRUD UI の統合
+
+`swallowkit.config.js/json` の `ui.models.ModelName` で `basePath`、`classNames`、`navigation` を設定します。 `navigation` は `listBack` / `detailBack` / `createCancel` / `createSuccess` / `editCancel` / `editSuccess` です。 `{id}` は `detailBack` / `editCancel` / `editSuccess` のみで使え、ID は URL エンコードされます。既存モデルは plan/apply scaffold で移行し、旧 UI の削除と衝突を確認してから承認してください。テーマ CSS と親レイアウトは利用側が所有し、生成 CRUD は手編集しません。 `/api/` とバックエンド契約は変わりません。Next.js は App Router の親 layout、React は React Router のレイアウト構成を使います。正確な形式は `machine inspect capabilities` で確認してください。

@@ -1040,3 +1040,47 @@ import 先の契約ファイルも plan の入力として追跡するため、�
 - 本番環境用の Cosmos DB 接続を設定
 - 生成された UI コンポーネントをブランドに合わせてカスタマイズ
 - より多くの SwallowKit 機能については [README](https://github.com/himanago/swallowkit#readme) に戻る
+
+
+## 既存アプリのレイアウト・テーマへの統合
+
+`swallowkit.config.js` または JSON 設定に任意の `ui.models` を追加します。キーは PascalCase のモデル名です。init に追加フラグは不要で、設定なしの生成結果・既定の遷移は維持されます。
+
+```js
+ui: {
+  models: {
+    EditorialBrief: {
+      basePath: '/owner/editorial-brief',
+      classNames: { heading: 'editor-heading', input: 'editor-input', link: 'editor-link' },
+      navigation: {
+        listBack: '/owner', detailBack: '/owner/editorial-brief',
+        createCancel: '/owner/editorial-brief', createSuccess: '/owner/editorial-brief',
+        editCancel: '/owner/editorial-brief/{id}', editSuccess: '/owner/editorial-brief/{id}',
+      },
+    },
+  },
+}
+```
+
+Next.js App Router では、4画面が既存の `app/owner/layout.tsx` を継承します。BFF `/api/editorialBrief`、Functions、Cosmos、認可、共有 Zod スキーマは UI の配置から独立しています。
+
+`basePath` は末尾スラッシュのない絶対静的パスです。動的・グループ・非公開セグメント、クエリ、フラグメント、モデル間の重複、API・認証などの予約パスは使えません。遷移先は同一オリジンの静的パスに限定されます。`{id}` は `detailBack`、`editCancel`、`editSuccess` のみで利用でき、ID は `encodeURIComponent` で1セグメントとして埋め込まれます。既定では一覧の戻り先は `/`、その他は一覧です。削除時は一覧の行を更新するか、詳細から一覧へ戻ります。
+
+`classNames` を指定すると生成側のユーティリティクラスを置き換えます。対応スロットは `container`、`heading`、`panel`、`table`、`tableHead`、`row`、`headerCell`、`cell`、`label`、`input`、`button`、`link`、`error`、`text`、`form` です。未指定スロットは空になります。ボタン風のリンクも `link` を使います。確認ダイアログはブラウザー標準です。CSS は利用側のレイアウトやグローバル入口で読み込んでください。構成・入力検証・送信・削除確認・認可は引き続き生成側が担当します。
+
+既存モデルは設定を編集して標準の plan/apply で移行します。
+
+```bash
+swallowkit plan scaffold editorial-brief
+swallowkit apply scaffold --plan <planId>
+# 衝突内容を確認した場合のみ:
+swallowkit apply scaffold --plan <planId> --approve
+```
+
+plan は新規パス、旧 UI の削除、警告、衝突、`requiresApproval` を表示します。削除は旧標準 CRUD の既知ファイルと台帳上の当該モデルの生成物に限ります。親レイアウトは利用側の所有です。変更済み・台帳未登録の削除元や上書き先には承認が必要です。設定と台帳も fingerprint の検証対象になります。
+
+旧 URL は 404 になります。互換性が必要なら、利用側の `next.config.ts` に旧ルートの完全一致と `/:path*` の転送を追加してください。SWA 認証では新旧それぞれの完全一致と `/root/*` を保護し、具体的な子ルールを広いワイルドカードより先に置きます。兄弟パスまで一致する `/root*` は使わないでください。SWA のみの認証では既存の具体的な制限を保ちながら新パスを保護します。他のプロバイダーでは UI・BFF・バックエンドの認可を維持します。配備時には未認証・権限不足・許可ロールの動作も確認してください。
+
+React も同じ設定を使い、`src/pages/` に配置したルートを自動検出します。既存の owner シェルを共有する場合は、利用側の React Router で `<Outlet />` を持つレイアウトの下に生成ルートを組み込み、二重の自動登録を避けてください。Next.js の layout ファイルは React には適用されません。この表示設定による開発ポート、インフラ、CI/CD、コネクタ、init の既定値の変更はありません。
+
+リポジトリの `examples/crud-ui-integration` に owner レイアウト、CSS、モデル、全設定、4画面の受け入れ手順を用意しています。正確な設定形式と移行コマンドは `swallowkit machine inspect capabilities` でも取得できます。

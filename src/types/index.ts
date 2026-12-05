@@ -145,8 +145,20 @@ export interface AuthPrincipal {
   userDetails?: string;
 }
 
+export const CRUD_THEME_SLOTS = ['container', 'heading', 'panel', 'table', 'tableHead', 'row', 'headerCell', 'cell', 'label', 'input', 'button', 'link', 'error', 'text', 'form'] as const;
+export type CrudThemeSlot = typeof CRUD_THEME_SLOTS[number];
+export interface ModelUIConfig {
+  /** Absolute, static UI route. Does not change the BFF or backend API. */
+  basePath?: string;
+  /** CSS classes owned by the application; replaces generated utility classes. */
+  classNames?: Partial<Record<CrudThemeSlot, string>>;
+  /** Same-origin paths. {id} is supported only in detailBack/editCancel/editSuccess. */
+  navigation?: Partial<Record<'listBack' | 'detailBack' | 'createCancel' | 'createSuccess' | 'editCancel' | 'editSuccess', string>>;
+}
+
 // CLI設定の型
 export interface SwallowKitConfig {
+  ui?: { models?: Record<string, ModelUIConfig> };
   frontend?: {
     framework?: FrontendFramework;
   };

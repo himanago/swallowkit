@@ -1,3 +1,4 @@
+import { validateUIConfig } from './scaffold/ui-config';
 import * as fs from "fs";
 import { createRequire } from "module";
 import * as path from "path";
@@ -99,6 +100,7 @@ function mergeConfig(defaultConfig: SwallowKitConfig, userConfig: Partial<Swallo
         ...userConfig.api?.cors,
       },
     },
+    ui: userConfig.ui ?? defaultConfig.ui,
     connectors: userConfig.connectors ?? defaultConfig.connectors,
     auth: userConfig.auth
       ? { ...defaultConfig.auth, ...userConfig.auth }
@@ -268,7 +270,7 @@ function hasConfiguredDatabase(config: SwallowKitConfig): boolean {
 }
 
 export function validateConfig(config: SwallowKitConfig): { valid: boolean; errors: string[] } {
-  const errors: string[] = [];
+  const errors: string[] = [...validateUIConfig(config)];
 
   if (config.frontend?.framework && !["nextjs", "react"].includes(config.frontend.framework)) {
     errors.push("Frontend framework must be one of: nextjs, react");

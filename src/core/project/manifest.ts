@@ -1,3 +1,4 @@
+import { modelUI, modelUIPath } from '../scaffold/ui-config';
 import * as fs from "fs";
 import * as path from "path";
 import { getBackendLanguage, getFrontendFramework, getFullConfig, normalizeAuthConfig, validateConfig } from "../config";
@@ -34,6 +35,8 @@ export interface ProjectManifestEntity {
   hasUpdatedAt: boolean;
   connectorConfig?: ModelConnectorConfig;
   authPolicy?: ModelAuthPolicy;
+  ui?: import("../../types").ModelUIConfig;
+  uiBasePath?: string;
   nestedModels: string[];
   fields: ProjectManifestField[];
 }
@@ -335,6 +338,7 @@ export async function buildProjectManifest(projectRoot: string = process.cwd(), 
         hasUpdatedAt: model.hasUpdatedAt,
         connectorConfig: model.connectorConfig,
         authPolicy: model.authPolicy,
+        ...(config.ui?.models?.[model.name] ? { ui: modelUI(config, model.name), uiBasePath: modelUIPath(config, model.name) } : {}),
         nestedModels: model.nestedSchemaRefs.map((ref) => ref.modelName),
         fields: model.fields.map((field) => ({
           name: field.name,

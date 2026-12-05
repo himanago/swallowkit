@@ -1052,3 +1052,43 @@ are not automatically deleted by this fix. No generated files need hand editing.
 - Configure Cosmos DB connection for production deployment
 - Customize generated UI components for your brand
 - Return to the [README](https://github.com/himanago/swallowkit#readme) for more SwallowKit features
+
+
+## Integrate CRUD into application layouts and themes
+
+Add the optional `ui` property to `swallowkit.config.js` or its JSON equivalent. Model keys are PascalCase schema model names. No new init flags are required. Unconfigured projects retain existing generated output and navigation. Next.js App Router routes inherit the existing `app/owner/layout.tsx` in this example. BFF `/api/editorialBrief`, Functions, Cosmos, authentication and shared Zod contracts remain independent of the UI path.
+
+```js
+ui: {
+  models: {
+    EditorialBrief: {
+      basePath: '/owner/editorial-brief',
+      classNames: { heading: 'editor-heading', input: 'editor-input', link: 'editor-link' },
+      navigation: {
+        listBack: '/owner', detailBack: '/owner/editorial-brief',
+        createCancel: '/owner/editorial-brief', createSuccess: '/owner/editorial-brief',
+        editCancel: '/owner/editorial-brief/{id}', editSuccess: '/owner/editorial-brief/{id}',
+      },
+    },
+  },
+}
+```
+
+`basePath` is an absolute static path without a trailing slash, dynamic/group/private segments, query, fragment, or overlapping model routes. Reserved API/auth/framework paths are rejected. `navigation` supports the six keys above. Targets are same-origin paths; `{id}` is supported only for `detailBack`, `editCancel`, and `editSuccess`, and is encoded as one URL segment. Defaults: list back to `/`; other targets to the model list. Delete updates the list row or returns from detail to list.
+
+`classNames` replaces generated utility classes with application-owned CSS classes. Slots: `container`, `heading`, `panel`, `table`, `tableHead`, `row`, `headerCell`, `cell`, `label`, `input`, `button`, `link`, `error`, `text`, `form`. Unspecified slots become empty when `classNames` is supplied. Button-shaped links use `link`. Delete confirmation retains browser styling; themed server errors render inline. Load CSS from an application-owned layout/global entry; generated CRUD still owns validation, submission, delete confirmation and authorization.
+
+For an **existing model**, edit the configuration and run:
+
+```bash
+swallowkit plan scaffold editorial-brief
+swallowkit apply scaffold --plan <planId>
+# Only after reviewing conflicts:
+swallowkit apply scaffold --plan <planId> --approve
+```
+
+Plan shows new files and old UI deletions, warnings, conflicts and `requiresApproval`. Only exact legacy CRUD files and recorded model artifacts are removed; parent layouts and other application files stay application-owned. Modified/untracked sources or destinations require approval. Plan fingerprints include configuration and the artifact ledger. Old URLs return 404; add application-owned `next.config.ts` redirects for the exact old root and `/:path*` descendants if compatibility is needed. SWA protection must cover exact roots and slash-delimited descendants on both old/new paths, with specific child rules before broad wildcard rules; avoid `/root*`. Pure SWA auth adds protection without replacing existing specific restrictions; other providers retain generated UI/BFF/backend authorization. Check signed-out, wrong-role and allowed-role behavior when deploying.
+
+React supports the same settings; generated routes move under `src/pages/` and the route loader discovers them. To inherit an existing React owner shell, compose generated routes beneath an application-owned React Router layout with `<Outlet />`, avoiding duplicate automatic registration. Next.js layouts are specific to App Router. No changes to dev ports, infrastructure, CI/CD, connectors or init defaults are needed for presentation settings.
+
+The repository's `examples/crud-ui-integration` contains an owner layout, CSS, model, full configuration and a four-screen acceptance checklist. `swallowkit machine inspect capabilities` exposes the exact configuration and migration commands.

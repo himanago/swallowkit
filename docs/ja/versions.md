@@ -1,8 +1,15 @@
 # 対象バージョン
 
-このサイトは SwallowKit **2.x** 安定版（現在は `2.1.3`）の仕様を説明しています。
+このサイトは SwallowKit **2.x** 安定版（現在は `2.2.0`）の仕様を説明しています。
 旧系列の **1.x** とは仕様が異なります。
 1.x で作成したプロジェクトに、このサイトの手順をそのまま適用しないでください。
+
+## 2.2.0 の新機能
+
+- モデル単位の `ui.models.ModelName.basePath` で、生成された Next.js App Router の CRUD を既存レイアウト配下に配置できます。React でも React Router を通じて同じ UI パス・テーマ・遷移設定を利用できます。
+- `classNames` で利用側の CSS を適用し、`navigation` で一覧・詳細の戻り先と登録・編集のキャンセル・保存成功後の行き先を設定できます。詳細への遷移に使うレコード ID は URL エンコードされます。BFF・Functions・Cosmos・入力検証・認可の契約は変わりません。
+- 既存モデルは標準の `plan scaffold` / `apply scaffold` で移行できます。plan に旧 UI の削除・新規パス・衝突・承認要否を表示し、変更済み・台帳未登録のファイルを保護します。SWA のみの認証では、具体的な子ルールを保ちながら UI の完全一致パスと子ルートを保護します。
+- 設定と移行方法は[scaffold ガイド](./scaffold-guide.md#既存アプリのレイアウト・テーマへの統合)、`examples/crud-ui-integration`、`machine inspect capabilities` を参照してください。UI 設定なしのプロジェクトは従来の生成結果と既定動作を維持します。
 
 ## 2.1.3 の修正
 
@@ -41,10 +48,10 @@ pnpm を使う場合は、初期化を `pnpm dlx swallowkit init my-app --fronte
 作成したプロジェクト内では `pnpm exec swallowkit ...` を使ってください。
 バージョンタグを省略しても npm の安定版を取得します。
 
-同じバージョンで再現する場合は、パッケージセレクター `swallowkit@2.1.3` を明示します。例:
+同じバージョンで再現する場合は、パッケージセレクター `swallowkit@2.2.0` を明示します。例:
 
 ```sh
-npx swallowkit@2.1.3 init my-app --frontend react --package-manager npm
+npx swallowkit@2.2.0 init my-app --frontend react --package-manager npm
 ```
 既存の 1.x プロジェクトへの `init` の再実行は移行手順ではありません。依存関係、設定、生成物の差分を確認し、別の作業ブランチで移行を検証してください。
 

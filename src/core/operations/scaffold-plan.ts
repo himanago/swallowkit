@@ -151,9 +151,15 @@ export async function planScaffoldOperation(options: PlanScaffoldOptions): Promi
       case "append":
         action = "append";
         break;
-      case "delete":
+      case "delete": {
         action = "delete";
+        const record = ledger ? findArtifactRecord(ledger, op.path) : undefined;
+        if (!record || record.contentHash !== op.previousHash) {
+          conflict = true;
+          conflictReason = record ? 'modified-after-generation' : 'unknown-provenance';
+        }
         break;
+      }
       case "modify": {
         const record = ledger ? findArtifactRecord(ledger, op.path) : undefined;
         if (isValidatedMigrationManifestUpdate(op)) {

@@ -26,9 +26,11 @@ export function adaptReactPage(source: string): string {
 
 export function generateReactModelRoutes(
   model: ModelInfo,
-  auth?: UIAuthOptions
+  auth?: UIAuthOptions,
+  basePath = `/${toKebabCase(model.name)}`
 ): string {
   const slug = toKebabCase(model.name);
+  const routeLiteral = basePath === `/${slug}` ? `'/${slug}'` : JSON.stringify(basePath);
   return `import type { RouteObject } from 'react-router-dom';
 ${auth ? "import { Outlet } from 'react-router-dom';\nimport Layout from './layout';" : ""}
 import List from './page';
@@ -37,7 +39,7 @@ import New from './new/page';
 import Edit from './[id]/edit/page';
 
 const routes: RouteObject[] = [{
-  path: '/${slug}',
+  path: ${routeLiteral},
   ${auth ? "element: <Layout><Outlet /></Layout>," : ""}
   children: [
     { index: true, element: <List /> },

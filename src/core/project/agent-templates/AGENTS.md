@@ -733,3 +733,7 @@ the published `latest` (for example `2.0.0-alpha.3` while `latest` is `1.1.2`),
 MCP. Run `{{runCmd}} swallowkit configure-mcp` to re-select the version (it
 returns to `latest` once `latest` is at least the project version). Until MCP
 reports the project version, prefer `{{runCmd}} swallowkit machine ...`.
+
+## CRUD UI integration
+
+Configure `ui.models.ModelName` in swallowkit.config.js/json for `basePath`, `classNames`, and `navigation` (listBack/detailBack/createCancel/createSuccess/editCancel/editSuccess). Use `{id}` only for detailBack/editCancel/editSuccess; the generator encodes the record ID. Use plan/apply scaffold for existing models and inspect old UI deletions and conflicts before approving. Keep theme CSS and parent layouts application-owned; never hand-edit generated CRUD files. These settings do not change `/api/` or backend contracts. Next.js inherits parent App Router layouts; React uses React Router layout composition. Inspect `machine inspect capabilities` for exact formats.
