@@ -583,6 +583,9 @@ pnpm dlx swallowkit dev [options]
    - Create database if needed
    - Create model containers if needed
    - If `--seed-env <environment>` is provided and `dev-seeds/<environment>/` exists, replace each matching container with the JSON documents from that environment
+   - If model analysis, database or container creation, or seeding fails, `dev` exits with a non-zero code without starting Functions. An invalid `CosmosDBConnection` value is also an error; if `local.settings.json` or `CosmosDBConnection` is absent, initialization is skipped and startup continues
+   - Fields that scaffold cannot generate, such as `z.record(...)`, are reported as warnings because containers need only the model name and partition key. With `--mock-connectors` they remain errors
+   - Use `--verbose` to print stack traces
 3. **Connector Mock Server** (when `--mock-connectors` is enabled):
    - Starts a proxy server on Functions port + 1 (e.g., 7072)
    - Routes matching connector models → in-memory CRUD with Zod-generated mock data

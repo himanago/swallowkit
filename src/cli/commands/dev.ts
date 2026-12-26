@@ -6,7 +6,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as net from 'net';
-import { CosmosClient, PartitionKeyKind } from '@azure/cosmos';
+import { CosmosClient, Database, PartitionKeyKind } from '@azure/cosmos';
 import { ensureSwallowKitProject, getBackendLanguage, getFrontendFramework, getAuthConfig, normalizeAuthConfig } from '../../core/config';
 import { ModelInfo } from '../../core/scaffold/model-parser';
 import {
@@ -28,6 +28,7 @@ import {
 } from '../../utils/python-uv';
 import { ConnectorMockServer } from '../../core/mock/connector-mock-server';
 import { createReactDevConfig } from '../../utils/react-dev';
+import { MachineCommandError } from '../../machine/errors';
 
 export interface DevOptions {
   port?: string;
@@ -615,103 +616,151 @@ export function buildDevCommand(
 
 export const devCommand = buildDevCommand();
 
-interface CosmosInitializationResult {
-  endpoint: string;
-  key: string;
-  databaseName: string;
-  models: ModelInfo[];
+type CosmosInitializationResult =
+  | { status: 'initialized'; endpoint: string; key: string; databaseName: string; models: ModelInfo[] }
+  /** No local Cosmos DB connection is configured. Failures throw instead of returning a result. */
+  | { status: 'skipped'; isolatedDatabaseName?: string };
+
+const CONNECTION_ERROR_CODES = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE',
+  'REQUEST_SEND_ERROR', 'TimeoutError',
+]);
+
+function isConnectionError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { code, cause } = error as Error & { code?: unknown; cause?: unknown };
+  return (typeof code === 'string' && CONNECTION_ERROR_CODES.has(code)) || isConnectionError(cause);
 }
 
-async function initializeCosmosDB(databaseName: string): Promise<CosmosInitializationResult | null> {
+/** Lines that explain why `dev` stopped, with guidance that matches the cause. */
+export function formatDevFailure(error: unknown, verbose = false): string[] {
+  const message = error instanceof Error
+    ? error.message || String((error as NodeJS.ErrnoException).code ?? error.name)
+    : String(error);
+  // Messages from failed child processes can embed the child's stack trace.
+  const shownMessage = verbose ? message : message.split('\n').filter((line) => !/^\s+at /.test(line)).join('\n');
+  const lines = [`❌ Failed to start development environment: ${shownMessage}`];
+
+  if (error instanceof MachineCommandError) {
+    const details = (error.details ?? {}) as Record<string, unknown>;
+    const entries: Array<[string, unknown]> = [
+      ['File', details.filePath ?? details.modelPath],
+      ['Schema', details.schemaName ?? details.model],
+      ['Field', details.field],
+      ['Reason', [details.reason, details.explanation].filter(Boolean).join(': ') || error.code],
+      ['How to fix', details.nextAction],
+    ];
+    for (const [label, value] of entries) {
+      if (typeof value === 'string' && value) lines.push(`   ${label}: ${value}`);
+    }
+  } else if (isConnectionError(error)) {
+    lines.push('💡 Make sure Cosmos DB Emulator is running');
+  }
+
+  if (verbose && error instanceof Error && error.stack) {
+    lines.push(`Stack trace: ${error.stack}`);
+    const cause = (error as Error & { cause?: unknown }).cause;
+    if (cause instanceof Error && cause.stack) lines.push(`Caused by: ${cause.stack}`);
+  }
+  return lines;
+}
+
+async function createModelContainer(database: Database, model: ModelInfo): Promise<void> {
+  const containerName = getContainerNameForModel(model);
+  // Try the full partition key definition first, then the simple one.
   try {
-    const connectionInfoResult = resolveLocalCosmosConnectionInfo(databaseName);
-    if (!connectionInfoResult.ok) {
-      if (connectionInfoResult.reason === 'missing-local-settings') {
-        console.log('⚠️  local.settings.json not found. Skipping Cosmos DB initialization.');
-      } else if (connectionInfoResult.reason === 'missing-connection-string') {
-        console.log('⚠️  CosmosDBConnection not found in local.settings.json. Skipping Cosmos DB initialization.');
-      } else {
-        console.log('⚠️  Invalid CosmosDB connection string format.');
-      }
-
-      return null;
-    }
-
-    console.log('🗄️  Initializing Cosmos DB...');
-    const { endpoint, key, databaseName: dbName, worktreeIsolationEnabled } = connectionInfoResult.value;
-    console.log(`📦 Cosmos DB database: ${dbName}`);
-    if (worktreeIsolationEnabled) {
-      console.log('🌳 Worktree isolation: enabled');
-    }
-
-    const client = new CosmosClient({
-      endpoint: endpoint,
-      key,
+    console.log(`🔧 Creating container "${containerName}" with partition key ${model.partitionKey}...`);
+    const containerResponse = await database.containers.createIfNotExists({
+      id: containerName,
+      partitionKey: { paths: [model.partitionKey], kind: PartitionKeyKind.Hash, version: 2 },
     });
+    console.log(`✅ Container "${containerName}" ready (status: ${containerResponse.statusCode})`);
+    return;
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.log(`⚠️  Failed with full partition key definition: ${message}`);
+    console.log(`🔄 Retrying with simple partition key...`);
+  }
 
-    // Create database if not exists
-    const { database } = await client.databases.createIfNotExists({ id: dbName });
-    console.log(`✅ Database "${dbName}" ready`);
-
-    const models = await loadProjectModels();
-    for (const model of models) {
-      const containerName = getContainerNameForModel(model);
-      
-      // Try creating container with full partition key definition first
-      let containerCreated = false;
-      
-      try {
-        console.log(`🔧 Creating container "${containerName}" with partition key ${model.partitionKey}...`);
-        const containerResponse = await database.containers.createIfNotExists({
-          id: containerName,
-          partitionKey: {
-            paths: [model.partitionKey],
-            kind: PartitionKeyKind.Hash,
-            version: 2
-          }
-        });
-        console.log(`✅ Container "${containerName}" ready (status: ${containerResponse.statusCode})`);
-        containerCreated = true;
-      } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.log(`⚠️  Failed with full partition key definition: ${message}`);
-        console.log(`🔄 Retrying with simple partition key...`);
-      }
-      
-      // If first attempt failed, try with simple partition key definition
-      if (!containerCreated) {
-        try {
-          const containerResponse = await database.containers.createIfNotExists({
-            id: containerName,
-            partitionKey: {
-              paths: [model.partitionKey]
-            }
-          });
-          console.log(`✅ Container "${containerName}" ready (status: ${containerResponse.statusCode})`);
-        } catch (containerError: any) {
-          console.error(`❌ Failed to create container "${containerName}":`, containerError.message);
-          console.error(`Error code: ${containerError.code}`);
-          if (containerError.body) {
-            console.error(`Response body:`, JSON.stringify(containerError.body, null, 2));
-          }
-          // Continue with other containers
-        }
-      }
-    }
-
-    console.log('✅ Cosmos DB initialization complete\n');
-    return { endpoint, key, databaseName: dbName, models };
-  } catch (error: any) {
-    console.error('⚠️  Cosmos DB initialization failed:', error.message);
-    if (error.stack) {
-      console.error('Stack trace:', error.stack);
-    }
-    console.log('💡 Make sure Cosmos DB Emulator is running');
-    return null;
+  try {
+    const containerResponse = await database.containers.createIfNotExists({
+      id: containerName,
+      partitionKey: { paths: [model.partitionKey] },
+    });
+    console.log(`✅ Container "${containerName}" ready (status: ${containerResponse.statusCode})`);
+  } catch (error: unknown) {
+    const { message, code } = error as { message?: string; code?: unknown };
+    throw Object.assign(
+      new Error(`Failed to create container "${containerName}"${code === undefined ? '' : ` (code: ${code})`}: ${message ?? error}`),
+      { cause: error }
+    );
   }
 }
 
-async function startDevEnvironment(options: DevOptions) {
+async function initializeCosmosDB(databaseName: string, options: DevOptions): Promise<CosmosInitializationResult> {
+  const connectionInfoResult = resolveLocalCosmosConnectionInfo(databaseName);
+  if (!connectionInfoResult.ok) {
+    if (connectionInfoResult.reason === 'invalid-connection-string') {
+      throw new Error(
+        `Invalid CosmosDBConnection format in ${connectionInfoResult.localSettingsPath}. Expected AccountEndpoint=...;AccountKey=...;`
+      );
+    }
+    console.log(connectionInfoResult.reason === 'missing-local-settings'
+      ? '⚠️  local.settings.json not found. Skipping Cosmos DB initialization.'
+      : '⚠️  CosmosDBConnection not found in local.settings.json. Skipping Cosmos DB initialization.');
+    return { status: 'skipped', isolatedDatabaseName: connectionInfoResult.isolatedDatabaseName };
+  }
+
+  console.log('🗄️  Initializing Cosmos DB...');
+  const { endpoint, key, databaseName: dbName, worktreeIsolationEnabled } = connectionInfoResult.value;
+  console.log(`📦 Cosmos DB database: ${dbName}`);
+  if (worktreeIsolationEnabled) {
+    console.log('🌳 Worktree isolation: enabled');
+  }
+
+  // Analyze models before touching Cosmos DB so a failure leaves nothing behind. Containers need only
+  // the model name and partition key, but the connector mock server generates data from every field.
+  const models = await loadProjectModels(undefined, { tolerateUnsupportedFields: !options.mockConnectors });
+  for (const warning of models.flatMap((model) => model.parserWarnings)) {
+    if (warning.startsWith('schema-field-unsupported:')) console.warn(`⚠️  ${warning}`);
+  }
+
+  const client = new CosmosClient({ endpoint, key });
+  const { database } = await client.databases.createIfNotExists({ id: dbName });
+  console.log(`✅ Database "${dbName}" ready`);
+  for (const model of models) {
+    await createModelContainer(database, model);
+  }
+
+  console.log('✅ Cosmos DB initialization complete\n');
+  return { status: 'initialized', endpoint, key, databaseName: dbName, models };
+}
+
+/**
+ * Initialize and optionally seed Cosmos DB. Returns the database name Functions must use, or undefined
+ * to keep the configured one. Throws when Functions must not start.
+ */
+async function prepareCosmosForFunctions(options: DevOptions): Promise<string | undefined> {
+  const result = await initializeCosmosDB(getDefaultCosmosDatabaseName(), options);
+  if (result.status === 'skipped') {
+    if (options.seedEnv) {
+      console.warn(`⚠️  Seed environment "${options.seedEnv}" was not applied because no Cosmos DB connection is configured.`);
+    }
+    return result.isolatedDatabaseName;
+  }
+
+  if (options.seedEnv) {
+    await applyDevSeedEnvironment({
+      client: new CosmosClient({ endpoint: result.endpoint, key: result.key }),
+      databaseName: result.databaseName,
+      environment: options.seedEnv,
+      models: result.models,
+    });
+  }
+  return result.databaseName;
+}
+
+export async function startDevEnvironment(options: DevOptions) {
   const port = options.port || '3000';
   const functionsPort = options.functionsPort || '7071';
   const swaPort = options.swaPort || '4280';
@@ -890,19 +939,7 @@ async function startDevEnvironment(options: DevOptions) {
         }
         
         // Initialize Cosmos DB before starting Functions
-        const databaseName = getDefaultCosmosDatabaseName();
-        const cosmosInitialization = await initializeCosmosDB(databaseName);
-        if (options.seedEnv && cosmosInitialization) {
-          await applyDevSeedEnvironment({
-            client: new CosmosClient({
-              endpoint: cosmosInitialization.endpoint,
-              key: cosmosInitialization.key,
-            }),
-            databaseName: cosmosInitialization.databaseName,
-            environment: options.seedEnv,
-            models: cosmosInitialization.models,
-          });
-        }
+        const functionsDatabaseName = await prepareCosmosForFunctions(options);
 
         console.log('');
         console.log('🚀 Starting Azure Functions...');
@@ -919,8 +956,8 @@ async function startDevEnvironment(options: DevOptions) {
           functionsEnv = await preparePythonFunctionsEnvironment(functionsDir);
         }
 
-        if (cosmosInitialization) {
-          functionsEnv = buildFunctionsCosmosEnvironment(functionsEnv, cosmosInitialization.databaseName);
+        if (functionsDatabaseName) {
+          functionsEnv = buildFunctionsCosmosEnvironment(functionsEnv, functionsDatabaseName);
         }
       }
     }
@@ -1302,7 +1339,7 @@ async function startDevEnvironment(options: DevOptions) {
     console.log('');
 
   } catch (error) {
-    console.error('❌ Failed to start development environment:', error instanceof Error ? error.message : error);
+    for (const line of formatDevFailure(error, options.verbose)) console.error(line);
     stopDevProcesses(processes);
     process.exit(1);
   }

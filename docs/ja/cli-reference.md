@@ -581,6 +581,9 @@ pnpm dlx swallowkit dev [options]
    - 必要ならデータベースを作成
    - 必要ならモデル用コンテナを作成
    - `--seed-env <environment>` が指定され、`dev-seeds/<environment>/` が存在する場合は、対応する JSON で各コンテナを置換
+   - モデル解析、データベースやコンテナの作成、シード投入のいずれかに失敗すると、Functions を起動せずに 0 以外の終了コードで終了。`CosmosDBConnection` の形式が不正な場合もエラー。`local.settings.json` または `CosmosDBConnection` がない場合は、初期化を省いて起動を続行
+   - `z.record(...)` など scaffold で生成できない項目は警告として表示（コンテナ作成に必要なのはモデル名とパーティションキーだけのため）。`--mock-connectors` 指定時はエラー
+   - スタックトレースは `--verbose` 指定時だけ表示
 3. **コネクタ Mock Server**（`--mock-connectors` 有効時）:
    - Functions ポート + 1（例: 7072）でプロキシサーバーを起動
    - コネクタモデルに一致するルート → Zod 生成のモックデータによるインメモリ CRUD

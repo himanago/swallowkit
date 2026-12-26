@@ -338,7 +338,7 @@ npx swallowkit machine apply scaffold --plan <planId>
 
 C# と Python のスキーマ資産は、Zod から OpenAPI を経由して生成します。型はフィールド名ではなく Zod の定義で決まります。
 
-`z.record(...)` は現在、永続化モデルではサポートされません。フィールドを削除したり誤った型のモデルを生成したりせず、構造化された `ZodRecord` 診断でモデル解析を失敗させます。
+`z.record(...)` は現在、永続化モデルではサポートされません。フィールドを削除したり誤った型のモデルを生成したりせず、構造化された `ZodRecord` 診断でモデル解析を失敗させます。`swallowkit dev` では、`--mock-connectors` を使う場合を除き、警告だけを表示します。
 
 | Zod | OpenAPI | C# | Python |
 | --- | --- | --- | --- |

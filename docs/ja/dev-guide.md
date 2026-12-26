@@ -42,7 +42,7 @@ Turbopack 専用の CSS ローダーは webpack では動きません。
 
 Git linked worktree 内で `swallowkit dev` を実行すると、その worktree のローカル Cosmos DB データは自動的に分離されます。Cosmos DB Emulator のプロセス自体は全 worktree で共有しますが、linked worktree では正規化した worktree ルートパスのハッシュ（8文字）がデータベース名に付与されます。たとえば `MyAppDatabase` は `MyAppDatabase_a31f92c4` になります。
 
-main worktree では接尾辞が付かず、従来のデータベース名のままです。シードの置換と `create-dev-seeds --from-emulator` も解決済みデータベースを使用するため、異なる linked worktree で並行動作する Coding エージェントが互いのコンテナーやデータを削除・置換することはありません。起動ログには実際のデータベース名と worktree isolation の有効状態が表示されます。
+main worktree では接尾辞が付かず、従来のデータベース名のままです。シードの置換と `create-dev-seeds --from-emulator` も解決済みデータベースを使用するため、異なる linked worktree で並行動作する Coding エージェントが互いのコンテナーやデータを削除・置換することはありません。起動ログには実際のデータベース名と worktree isolation の有効状態が表示されます。Cosmos DB の初期化に失敗した場合は Functions を起動しないため、接尾辞のないデータベースに接続することはありません。`CosmosDBConnection` が未設定で初期化を省く場合も、接尾辞付きの名前を Functions に渡します。
 
 ### オプション
 
