@@ -813,12 +813,9 @@ export function buildSwallowKitMcpProjectConfigSource(pm: PackageManager = 'pnpm
         swallowkit: {
           command: pm === 'pnpm' ? 'pnpm' : 'npx',
           args: pm === 'pnpm'
-            ? ["dlx", "--package", `${name}@\${SWALLOWKIT_MCP_VERSION}`, "swallowkit-mcp"]
-            : ["--yes", "--package", `${name}@\${SWALLOWKIT_MCP_VERSION}`, "swallowkit-mcp"],
+            ? ["dlx", "--package", `${name}@${mcpVersion}`, "swallowkit-mcp"]
+            : ["--yes", "--package", `${name}@${mcpVersion}`, "swallowkit-mcp"],
           cwd: ".",
-          env: {
-            SWALLOWKIT_MCP_VERSION: mcpVersion,
-          },
         },
       },
     },

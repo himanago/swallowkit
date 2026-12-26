@@ -1,3 +1,4 @@
+import { spawn } from "child_process";
 import * as http from "http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import * as path from "path";
@@ -18,6 +19,8 @@ import {
   getPythonVirtualEnvPaths,
   getSwaCliInstallCommand,
   parseCoreToolsVersion,
+  isCoreToolsPythonVersionRace,
+  waitForDevServer,
   waitForHttpServerReady,
 } from "../cli/commands/dev";
 import { CLI_VERSION, createProgram, normalizeDevCommandArgv } from "../cli/index";
@@ -104,7 +107,7 @@ describe("dev command helpers", () => {
     expect(buildFunctionsBaseUrl("127.0.0.1", "7072")).toBe("http://127.0.0.1:7072");
   });
 
-  it("builds SWA CLI arguments without bypassing the Next.js BFF", () => {
+  it("points the SWA CLI API at the Next.js server, whose routes are the BFF", () => {
     expect(buildSwaStartArgs(undefined, "3000", "4280")).toEqual([
       "start",
       "http://localhost:3000",
@@ -112,8 +115,9 @@ describe("dev command helpers", () => {
       ".",
       "--port",
       "4280",
+      "--api-devserver-url",
+      "http://localhost:3000",
     ]);
-    expect(buildSwaStartArgs(undefined, "3000", "4280")).not.toContain("--api-devserver-url");
   });
 
   it("provides a project-local SWA CLI install command", () => {
@@ -124,6 +128,41 @@ describe("dev command helpers", () => {
   it("gives C# more startup time before reporting readiness timeout", () => {
     expect(getFunctionsReadinessTimeoutMs("csharp")).toBeGreaterThan(getFunctionsReadinessTimeoutMs("typescript"));
     expect(getFunctionsReadinessTimeoutMs("csharp")).toBeGreaterThan(getFunctionsReadinessTimeoutMs("python"));
+  });
+
+  it("recognizes the intermittent Core Tools Python version check failure only for Python", () => {
+    const line = "System.ArgumentException: Destination is too short. (Parameter 'destination')";
+    expect(isCoreToolsPythonVersionRace("python", line)).toBe(true);
+    expect(isCoreToolsPythonVersionRace("typescript", line)).toBe(false);
+    expect(isCoreToolsPythonVersionRace("python", "Found Python version 3.12.1")).toBe(false);
+  });
+
+  it("reports what it is waiting for until a slow first response arrives", async () => {
+    // Like a first Next.js compile: the connection is accepted but the answer is slow.
+    const server = http.createServer((_request, response) => { setTimeout(() => response.end("ok"), 1_300); });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = server.address() as { port: number };
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    try {
+      const url = `http://127.0.0.1:${port}`;
+      await waitForDevServer(url, { label: "Next.js", timeoutMs: 10_000, progressIntervalMs: 300, hint: "first compile" });
+      expect(log.mock.calls.flat().join("\n")).toMatch(/Still waiting for Next\.js at http:\/\/127\.0\.0\.1:\d+ \(\d+s elapsed\) — first compile/);
+    } finally {
+      log.mockRestore();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("fails at once when the awaited process exits, and names the server on timeout", async () => {
+    const url = "http://127.0.0.1:1";
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => process.exit(3), 100)"]);
+    const startedAt = Date.now();
+    await expect(waitForDevServer(url, { label: "Next.js", timeoutMs: 60_000, process: child }))
+      .rejects.toThrow("Next.js exited before it was ready (exit code: 3)");
+    expect(Date.now() - startedAt).toBeLessThan(20_000);
+    await expect(waitForDevServer(url, { label: "Next.js", timeoutMs: 60_000, process: child })).rejects.toThrow("exit code: 3");
+    await expect(waitForDevServer(url, { label: "Next.js", timeoutMs: 200, intervalMs: 20 }))
+      .rejects.toThrow(`Next.js did not become ready at ${url}`);
   });
 
   it("waits until an HTTP server responds before reporting ready", async () => {

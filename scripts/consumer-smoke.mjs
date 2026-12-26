@@ -238,10 +238,11 @@ test('compiled shared model validates data through the installed workspace', () 
     assert(!agents.includes(manager === 'pnpm' ? 'npx swallowkit' : 'pnpm exec swallowkit'));
     const mcp = JSON.parse(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8')).mcpServers.swallowkit;
     assert.equal(mcp.command, launcher);
-    assert.equal(mcp.env.SWALLOWKIT_MCP_VERSION, 'latest');
+    assert(mcp.args.includes('swallowkit@latest'));
+    assert(!JSON.stringify(mcp).includes('SWALLOWKIT_MCP_VERSION'));
     await new Promise((resolve, reject) => {
-      const child = spawn(mcp.command, mcp.args.map(arg => arg.replace('${SWALLOWKIT_MCP_VERSION}', 'latest')), {
-        cwd: project, env: { ...env, ...mcp.env }, stdio: ['pipe', 'pipe', 'pipe'],
+      const child = spawn(mcp.command, mcp.args, {
+        cwd: project, env, stdio: ['pipe', 'pipe', 'pipe'],
       });
       let output = '';
       let errors = '';

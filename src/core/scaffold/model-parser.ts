@@ -38,6 +38,7 @@ export interface ModelInfo {
   connectorConfig?: ModelConnectorConfig; // コネクタメタデータ（外部データソース用）
   authPolicy?: ModelAuthPolicy; // 認可ポリシー（ロールベースアクセス制御用）
   partitionKey: string; // Cosmos DB パーティションキーパス（デフォルト: "/id"）
+  scaffold?: false; // 標準 CRUD を生成しない宣言（未宣言なら undefined）
   parserMode: SchemaParserMode;
   parserWarnings: string[];
   semanticFingerprint: string;
@@ -140,6 +141,9 @@ async function parseModelFileInternal(
 
   // partitionKey を抽出（Cosmos DB パーティションキー）
   const partitionKey = parsePartitionKey(content);
+
+  // 標準 CRUD を生成しない宣言（独自 API だけを使うモデル用）
+  const scaffoldDisabled = parseScaffoldDisabled(content);
   
   // ネストしたスキーマ参照を検出
   const nestedSchemaRefs = detectNestedSchemaRefs(modelPath, content, schemaName);
@@ -190,6 +194,7 @@ async function parseModelFileInternal(
     hasUpdatedAt,
     nestedSchemaRefs,
     partitionKey,
+    ...(scaffoldDisabled ? { scaffold: false as const } : {}),
     ...(connectorConfig ? { connectorConfig } : {}),
     ...(authPolicy ? { authPolicy } : {}),
     parserMode: parsedSchema.mode,
@@ -268,6 +273,7 @@ export function createModelSemanticFingerprint(model: Omit<ModelInfo, "semanticF
     partitionKey: model.partitionKey,
     connectorConfig: model.connectorConfig,
     authPolicy: model.authPolicy,
+    scaffold: model.scaffold,
   }));
 }
 
@@ -1261,6 +1267,23 @@ function applyForeignKeys(
 export function parsePartitionKey(content: string): string {
   const match = content.match(/export\s+const\s+partitionKey\s*=\s*['"]([^'"]+)['"]/);
   return match ? match[1] : '/id';
+}
+
+/**
+ * `export const scaffold = false` を検出する。標準 CRUD（Functions・BFF・UI）を持たないモデルの宣言。
+ * Cosmos DB のコンテナーと migration には影響しない。
+ */
+export function parseScaffoldDisabled(content: string): boolean {
+  const source = ts.createSourceFile("model.ts", content, ts.ScriptTarget.Latest, true);
+  return source.statements.some((statement) =>
+    ts.isVariableStatement(statement) &&
+    statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) &&
+    statement.declarationList.declarations.some((declaration) => {
+      let value = declaration.initializer;
+      while (value && (ts.isAsExpression(value) || ts.isSatisfiesExpression(value))) value = value.expression;
+      return ts.isIdentifier(declaration.name) && declaration.name.text === "scaffold" && value?.kind === ts.SyntaxKind.FalseKeyword;
+    })
+  );
 }
 
 /**

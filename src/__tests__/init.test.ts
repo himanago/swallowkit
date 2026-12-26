@@ -227,11 +227,12 @@ export default nextConfig;
     expect(parsed.mcpServers.swallowkit.args).toEqual([
       "dlx",
       "--package",
-      "swallowkit@${SWALLOWKIT_MCP_VERSION}",
+      "swallowkit@latest",
       "swallowkit-mcp",
     ]);
     expect(parsed.mcpServers.swallowkit.cwd).toBe(".");
-    expect(parsed.mcpServers.swallowkit.env).toEqual({ SWALLOWKIT_MCP_VERSION: "latest" });
+    expect(parsed.mcpServers.swallowkit.env).toBeUndefined();
+    expect(source).not.toContain("${");
   });
 
   it("builds an npm-based MCP config resolving latest when npm is selected", () => {
@@ -242,10 +243,11 @@ export default nextConfig;
     expect(parsed.mcpServers.swallowkit.args).toEqual([
       "--yes",
       "--package",
-      "swallowkit@${SWALLOWKIT_MCP_VERSION}",
+      "swallowkit@latest",
       "swallowkit-mcp",
     ]);
-    expect(parsed.mcpServers.swallowkit.env).toEqual({ SWALLOWKIT_MCP_VERSION: "latest" });
+    expect(parsed.mcpServers.swallowkit.env).toBeUndefined();
+    expect(source).not.toContain("${");
   });
 
   it("temporarily rewrites workspace protocol dependencies for npm lockfile generation", async () => {

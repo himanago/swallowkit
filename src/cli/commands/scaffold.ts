@@ -11,7 +11,7 @@ import { spawnSync } from "child_process";
 import { authSchemeSlug, getBackendLanguage, getFrontendFramework, getConnectorDefinition, getAuthConfig, getFullConfig, getNormalizedAuthConfig, ensureSwallowKitProject, normalizeAuthConfig, validateConfig } from "../../core/config";
 import { generateManagedFunctionConfig, generateReactBffRoute } from "../../core/scaffold/react-bff-generator";
 import { adaptReactPage, generateReactModelRoutes } from "../../core/scaffold/react-ui-generator";
-import { getModelApiRoute, ModelInfo, parseModelFile, toKebabCase } from "../../core/scaffold/model-parser";
+import { getModelApiRoute, ModelInfo, parseModelFile, parseScaffoldDisabled, toKebabCase } from "../../core/scaffold/model-parser";
 import { MachineCommandError } from "../../machine/errors";
 import {
   generateCSharpAzureFunctionsCRUD,
@@ -37,6 +37,14 @@ import {
   UIAuthOptions,
 } from "../../core/scaffold/ui-generator";
 import { generateLanguageSchemaArtifacts, validateNativeSchemaToolchain } from "../../core/scaffold/native-schema-generator";
+import {
+  buildMissingCrudMessagesWarning,
+  CRUD_MESSAGES_PATH,
+  CRUD_MESSAGES_RUNTIME_PATH,
+  CrudPageText,
+  findMissingCrudMessages,
+  generateCrudMessagesRuntime,
+} from "../../core/scaffold/ui-messages";
 import { detectFromProject, getCommands } from "../../utils/package-manager";
 import {
   BackendLanguage,
@@ -92,6 +100,39 @@ export function buildUserScopedDataWarning(modelInfo: ModelInfo, authConfig: Aut
   return `user-scoped-data-without-auth: ${modelInfo.name}.${ownerField} ${reason}, but authentication is not configured. ` +
     `Generated CRUD does not scope data to a principal, so any caller can read and write every ${modelInfo.name} document. ` +
     `Add authentication with "plan auth", restrict or remove the generated write endpoints, and add ai-authored endpoints that derive ${ownerField} from the verified principal instead of the request body.`;
+}
+
+/** Stop before any write when the model opts out of standard CRUD. */
+function assertScaffoldEnabled(modelInfo: ModelInfo): void {
+  if (modelInfo.scaffold !== false) return;
+  const modelArgument = toKebabCase(modelInfo.name);
+  throw new MachineCommandError(
+    "model-scaffold-disabled",
+    `Model '${modelInfo.name}' declares "export const scaffold = false", so standard CRUD (Functions, BFF routes, and UI) is not generated for it. ` +
+      `No artifacts were written. To generate CRUD, remove the declaration from ${path.relative(process.cwd(), modelInfo.filePath).replace(/\\/g, "/")} and run scaffold again.`,
+    { model: modelInfo.name, filePath: modelInfo.filePath },
+    "blocked",
+    modelInfo.connectorConfig ? undefined : [{
+      command: `swallowkit migrations add-model ${modelArgument}`,
+      description: "Register only the Cosmos DB container migration for this model, if it is not registered yet.",
+    }]
+  );
+}
+
+/** Generated UI loads referenced records from /api/<model>, which an opted-out model does not provide by default. */
+function buildUnscaffoldedReferenceWarnings(modelInfo: ModelInfo): string[] {
+  const referenced = new Map<string, string>();
+  for (const field of modelInfo.fields) {
+    const target = field.isForeignKey ? field.referencedModel : field.isNestedSchema ? field.nestedModelName : undefined;
+    if (target && !referenced.has(target)) referenced.set(target, field.name);
+  }
+  return [...referenced].flatMap(([target, fieldName]) => {
+    const targetPath = path.join(path.dirname(modelInfo.filePath), `${toKebabCase(target)}.ts`);
+    if (!fs.existsSync(targetPath) || !parseScaffoldDisabled(fs.readFileSync(targetPath, "utf-8"))) return [];
+    return [`reference-model-without-crud: ${modelInfo.name}.${fieldName} references ${target}, which declares scaffold = false. ` +
+      `The generated UI loads its choices from /api/${getModelApiRoute(target)}; provide that endpoint yourself` +
+      (modelInfo.fields.find((field) => field.name === fieldName)?.isForeignKey ? `, or declare references = { ${fieldName}: false } to edit it as plain text.` : ".")];
+  });
 }
 
 function getMachineAwareStdio(): "inherit" | "pipe" {
@@ -150,6 +191,7 @@ export async function scaffoldCommand(options: ScaffoldOptions): Promise<void> {
     // 2. Parse model file
     console.log("🔍 Parsing model file...");
     const modelInfo = await parseModelFile(modelPath);
+    assertScaffoldEnabled(modelInfo);
     const schemaAnalysis: SchemaAnalysisSnapshot = {
       parserMode: modelInfo.parserMode,
       semanticFingerprint: modelInfo.semanticFingerprint,
@@ -186,6 +228,13 @@ export async function scaffoldCommand(options: ScaffoldOptions): Promise<void> {
     if (userScopeWarning) {
       session.addWarning(userScopeWarning);
       console.warn(`⚠️  ${userScopeWarning}`);
+    }
+
+    if (!options.apiOnly) {
+      for (const warning of buildUnscaffoldedReferenceWarnings(modelInfo)) {
+        session.addWarning(warning);
+        console.warn(`⚠️  ${warning}`);
+      }
     }
 
     const backendLanguage = getBackendLanguage();
@@ -343,9 +392,12 @@ function applyExternalTokenFetchToGeneratedUi(modelInfo: ModelInfo, session: Fil
     let content = session.readFile(operation.absolutePath);
     if (!content.includes('fetch(')) continue;
     content = content.replace(/\bfetch\(/g, 'authenticatedFetch(');
+    const authenticationRequired = content.includes('createCrudText(')
+      ? "crudText.text('authenticationRequired')"
+      : "'Authentication required'";
     content = content.replace(
       /(if \(!res\.ok\) throw new Error\([^\n]+\);)/g,
-      `if (res.status === 401) throw new Error('Authentication required');\n        $1`
+      `if (res.status === 401) throw new Error(${authenticationRequired});\n        $1`
     );
     if (!content.includes(importPath)) {
       const directive = content.match(/^'use client';\s*\r?\n/)?.[0] ?? '';
@@ -1014,12 +1066,27 @@ export async function generateUIComponents(modelInfo: ModelInfo, sharedPackageNa
   const idDir = path.join(modelDir, "[id]");
   const editDir = path.join(idDir, "edit");
 
+  // The application-owned text dictionary is optional; creating or changing it makes a plan stale.
+  const messagesPath = path.join(cwd, CRUD_MESSAGES_PATH);
+  session.registerInput(messagesPath);
+  const text = new CrudPageText(modelInfo, session.fileExists(messagesPath));
+
   // Generate and write files
-  const listPage = generateListPage(modelInfo, sharedPackageName, authOptions);
-  const detailPage = generateDetailPage(modelInfo, sharedPackageName, authOptions);
-  const formComponent = generateFormComponent(modelInfo, sharedPackageName);
-  const newPage = generateNewPage(modelInfo, authOptions);
-  const editPage = generateEditPage(modelInfo, sharedPackageName, authOptions);
+  const listPage = generateListPage(modelInfo, sharedPackageName, authOptions, text);
+  const detailPage = generateDetailPage(modelInfo, sharedPackageName, authOptions, text);
+  const formComponent = generateFormComponent(modelInfo, sharedPackageName, text);
+  const newPage = generateNewPage(modelInfo, authOptions, text);
+  const editPage = generateEditPage(modelInfo, sharedPackageName, authOptions, text);
+  if (text.enabled) {
+    if (authOptions?.authenticatedFetchImport) text.js('authenticationRequired');
+    const missing = findMissingCrudMessages(session.readFile(messagesPath), modelInfo, text);
+    if (missing.length > 0) {
+      const warning = buildMissingCrudMessagesWarning(modelInfo.name, missing);
+      session.addWarning(warning);
+      console.warn(`⚠️  ${warning}`);
+    }
+    session.writeFile(path.join(cwd, CRUD_MESSAGES_RUNTIME_PATH), generateCrudMessagesRuntime(), { ownership: "managed", generator: SCAFFOLD_GENERATOR });
+  }
   const authLayout = generateAuthLayout(modelInfo, authOptions);
 
   const meta = { ownership: "managed" as const, generator: SCAFFOLD_GENERATOR, sourceModel: modelInfo.name };

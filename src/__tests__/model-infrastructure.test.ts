@@ -6,6 +6,9 @@ import { initializeLegacyMigrations } from "../core/operations/migration-generat
 import { planProvisionOperation } from "../core/operations/provision-operations";
 import { inspectModelInfrastructure } from "../core/project/model-infrastructure";
 import { validateProject } from "../core/project/validation";
+import { detectDrift } from "../core/project/drift";
+import { syncProjectManifest } from "../core/project/manifest";
+import { scaffoldCommand } from "../cli/commands/scaffold";
 import { runMachineCli } from "../machine";
 import { buildSwallowKitToolDefinitions } from "../mcp";
 
@@ -101,6 +104,67 @@ describe("local model infrastructure completeness", () => {
       expect.arrayContaining([expect.objectContaining({ code: "model-container-migration-missing" })])
     );
     expect(snapshotFiles(tempDir)).toEqual(before);
+  });
+
+  it("excludes a scaffold = false model from CRUD checks but keeps its container and other warnings", async () => {
+    const crudCodes = ["missing-bff-route", "missing-functions-artifact"];
+    const inspect = async () => {
+      const { violations } = await validateProject(tempDir);
+      const routes = (await runMachine(["node", "swallowkit", "machine", "inspect", "routes"])).response.data.routes;
+      return {
+        crud: [...new Set(violations.filter((violation) => crudCodes.includes(violation.code)).map((violation) => violation.location?.entity))].sort(),
+        codes: violations.map((violation) => violation.code),
+        routes: [...new Set(routes.map((route: { entityName?: string }) => route.entityName).filter(Boolean))].sort(),
+      };
+    };
+    const reportPath = path.join(tempDir, "shared", "models", "report.ts");
+    const report = modelSource("/userId").replace(/Todo/g, "Report");
+    writeFile(reportPath, report);
+    await addModelContainerMigration("todo");
+    await syncProjectManifest(tempDir);
+    expect(await inspect()).toMatchObject({ crud: ["Report", "Todo"], routes: ["Report", "Todo"] });
+
+    // Declared after the manifest was written: the routes disappear at once, and the stale file is reported.
+    writeFile(reportPath, `${report}export const scaffold = false;\n`);
+    const declared = await inspect();
+    expect(declared).toMatchObject({ crud: ["Todo"], routes: ["Todo"] });
+    expect(declared.codes).toEqual(expect.arrayContaining(["manifest-out-of-date", "model-container-migration-missing"]));
+
+    const migration = await addModelContainerMigration("report");
+    expect(fs.readFileSync(path.join(tempDir, "infra", "migrations", "manifest.json"), "utf8")).toContain('"sourceModel": "Report"');
+    expect(migration).toBeDefined();
+    await syncProjectManifest(tempDir);
+    const synced = await inspect();
+    expect(synced).toMatchObject({ crud: ["Todo"], routes: ["Todo"] });
+    expect(synced.codes).not.toContain("manifest-out-of-date");
+    expect(synced.codes).not.toContain("model-container-migration-missing");
+
+    const before = snapshotFiles(tempDir);
+    const { response } = await runMachine(["node", "swallowkit", "machine", "plan", "scaffold", "report"]);
+    expect(response).toMatchObject({ ok: false, status: "blocked", error: { code: "model-scaffold-disabled" } });
+    expect(response.error.message).toContain("scaffold = false");
+    expect(response.nextActions[0].command).toBe("swallowkit migrations add-model report");
+    expect(snapshotFiles(tempDir)).toEqual(before);
+  });
+
+  it("keeps reporting generated files that disappeared, with advice that fits an opted-out model", async () => {
+    await scaffoldCommand({ model: "todo", apiOnly: true });
+    const routePath = path.join(tempDir, "app", "api", "todo", "route.ts");
+    fs.unlinkSync(routePath);
+    const missing = async () => (await detectDrift(tempDir)).findings.find((finding) => finding.kind === "artifact-missing");
+    expect((await missing())?.repairAction).toContain("apply scaffold Todo");
+
+    fs.appendFileSync(path.join(tempDir, "shared", "models", "todo.ts"), "export const scaffold = false;\n");
+    expect((await missing())?.repairAction).toContain("scaffold = false");
+    expect((await detectDrift(tempDir)).findings.map((finding) => finding.kind)).not.toContain("schema-drift");
+  });
+
+  it("warns when generated UI references a model without CRUD", async () => {
+    writeFile(path.join(tempDir, "shared", "models", "user.ts"), `${modelSource("/id").replace(/Todo/g, "User").replace("userId: z.string()", "name: z.string()")}export const scaffold = false;\n`);
+    const { response } = await runMachine(["node", "swallowkit", "machine", "plan", "scaffold", "todo", "--skip-infra"]);
+    expect(response.data.warnings).toEqual(expect.arrayContaining([
+      expect.stringMatching(/^reference-model-without-crud: Todo\.userId references User.*\/api\/user.*references = \{ userId: false \}/),
+    ]));
   });
 
   it("plans and applies verify's PascalCase model name for a kebab-case file", async () => {

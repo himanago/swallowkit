@@ -2,7 +2,7 @@ import { modelUI, modelUIPath } from '../scaffold/ui-config';
 import * as fs from "fs";
 import * as path from "path";
 import { getBackendLanguage, getFrontendFramework, getFullConfig, normalizeAuthConfig, validateConfig } from "../config";
-import { getAllModels, toCamelCase, toKebabCase } from "../scaffold/model-parser";
+import { getAllModels, parseScaffoldDisabled, toCamelCase, toKebabCase } from "../scaffold/model-parser";
 import { AuthConfig, BackendLanguage, FrontendFramework, ConnectorDefinition, ModelAuthPolicy, ModelConnectorConfig } from "../../types";
 import { captureConsoleMessages, withWorkingDirectory } from "../operations/runtime";
 import { FileOperationSession, getActiveFileSession } from "../operations/file-session";
@@ -30,6 +30,8 @@ export interface ProjectManifestEntity {
   schemaName: string;
   filePath: string;
   partitionKey: string;
+  /** false when the model declares `export const scaffold = false`: it has no standard CRUD artifacts. */
+  scaffold?: false;
   hasId: boolean;
   hasCreatedAt: boolean;
   hasUpdatedAt: boolean;
@@ -333,6 +335,7 @@ export async function buildProjectManifest(projectRoot: string = process.cwd(), 
         schemaName: model.schemaName,
         filePath: relativeProjectPath(projectRoot, model.filePath),
         partitionKey: model.partitionKey,
+        ...(model.scaffold === false ? { scaffold: model.scaffold } : {}),
         hasId: model.hasId,
         hasCreatedAt: model.hasCreatedAt,
         hasUpdatedAt: model.hasUpdatedAt,
@@ -355,7 +358,7 @@ export async function buildProjectManifest(projectRoot: string = process.cwd(), 
     );
 
     const routes = [
-      ...entities.flatMap((entity) => buildEntityRoutes(projectRoot, backendLanguage, entity, frontendFramework)),
+      ...entities.filter((entity) => entity.scaffold !== false).flatMap((entity) => buildEntityRoutes(projectRoot, backendLanguage, entity, frontendFramework)),
       ...buildSystemRoutes(projectRoot, frontendFramework, config.auth),
     ].sort((left, right) => left.name.localeCompare(right.name));
 
@@ -405,11 +408,25 @@ export function readProjectManifest(projectRoot: string = process.cwd()): Projec
   return JSON.parse(raw) as ProjectManifest;
 }
 
+/** The stored manifest may predate a `scaffold = false` declaration; never report CRUD routes for such models. */
+function applyScaffoldDeclarations(projectRoot: string, stored: ProjectManifest): ProjectManifest {
+  const excluded = new Set(stored.entities.filter((entity) => {
+    const modelPath = path.join(projectRoot, entity.filePath);
+    return fs.existsSync(modelPath) && parseScaffoldDisabled(fs.readFileSync(modelPath, "utf-8"));
+  }).map((entity) => entity.name));
+  if (excluded.size === 0) return stored;
+  return {
+    ...stored,
+    entities: stored.entities.map((entity) => (excluded.has(entity.name) ? { ...entity, scaffold: false as const } : entity)),
+    routes: stored.routes.filter((route) => !route.entityName || !excluded.has(route.entityName)),
+  };
+}
+
 export async function loadProjectManifest(projectRoot: string = process.cwd()): Promise<LoadedProjectManifest> {
   const manifestPath = path.join(projectRoot, SWALLOWKIT_MANIFEST_PATH);
   if (fs.existsSync(manifestPath)) {
     return {
-      manifest: readProjectManifest(projectRoot)!,
+      manifest: applyScaffoldDeclarations(projectRoot, readProjectManifest(projectRoot)!),
       source: "file",
       diagnostics: [],
     };

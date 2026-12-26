@@ -9,7 +9,7 @@ import {
   decideMcpLaunch,
   resolveProjectSwallowKit,
 } from "../mcp/version-selection";
-import { readMcpConfigVersion, resolveMcpPinVersion } from "../core/project/mcp-config";
+import { readMcpConfigVersion, usesLegacyMcpVersion, resolveMcpPinVersion } from "../core/project/mcp-config";
 import { configureMcp } from "../cli/commands/configure-mcp";
 import { buildSwallowKitMcpProjectConfigSource, selectInitialMcpVersion } from "../cli/commands/init";
 import { getSwallowKitVersion } from "../version";
@@ -84,6 +84,14 @@ describe("MCP launch version selection", () => {
       fromVersion: "1.1.2",
       toVersion: "2.0.0-alpha.3",
     });
+  });
+
+  it("reads the pin from the launcher args only when that version is the one running", () => {
+    const launch = (configuredVersion: string) =>
+      decideMcpLaunch({ selfVersion: "1.1.2", selfPackageRoot, env: {}, project: project("2.0.0-alpha.3"), configuredVersion });
+    expect(launch("1.1.2")).toMatchObject({ action: "serve", context: { requestedVersion: "1.1.2", selection: "pinned" } });
+    expect(launch("latest").action).toBe("delegate");
+    expect(launch("1.0.0").action).toBe("delegate");
   });
 
   it("treats an unset version like latest", () => {
@@ -201,7 +209,38 @@ describe("MCP launcher version in .mcp.json", () => {
       expect(configureMcp({ cwd: directory, version: "latest" }).version).toBe("latest");
       expect(() => configureMcp({ cwd: directory, version: "next" })).toThrow(/auto/);
       const config = JSON.parse(fs.readFileSync(path.join(directory, ".mcp.json"), "utf8"));
-      expect(config.mcpServers.swallowkit.args).toEqual(["dlx", "--package", "swallowkit@${SWALLOWKIT_MCP_VERSION}", "swallowkit-mcp"]);
+      expect(config.mcpServers.swallowkit.args).toEqual(["dlx", "--package", "swallowkit@latest", "swallowkit-mcp"]);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("migrates the ${SWALLOWKIT_MCP_VERSION} launcher and keeps every other setting", () => {
+    const directory = createProject("2.0.0");
+    const configPath = path.join(directory, ".mcp.json");
+    const other = { command: "node", args: ["other.js", "swallowkit@1.0.0"], env: { SWALLOWKIT_MCP_VERSION: "keep", TOKEN: "${TOKEN}" } };
+    try {
+      for (const [args, expected] of [
+        [["dlx", "--package", "swallowkit@${SWALLOWKIT_MCP_VERSION}", "swallowkit-mcp"], ["dlx", "--package", "swallowkit@latest", "swallowkit-mcp"]],
+        [["--package=swallowkit@${SWALLOWKIT_MCP_VERSION:-latest}", "dlx", "swallowkit-mcp"], ["--package=swallowkit@latest", "dlx", "swallowkit-mcp"]],
+      ]) {
+        fs.writeFileSync(configPath, JSON.stringify({
+          note: "mine",
+          mcpServers: { other, swallowkit: { command: "pnpm", args, cwd: ".", env: { SWALLOWKIT_MCP_VERSION: "1.0.0", HTTP_PROXY: "proxy" } } },
+        }));
+        expect(usesLegacyMcpVersion(directory)).toBe(true);
+        expect(configureMcp({ cwd: directory }, () => "2.0.0")).toMatchObject({ previousVersion: "1.0.0", version: "latest", migrated: true });
+        expect(JSON.parse(fs.readFileSync(configPath, "utf8"))).toEqual({
+          note: "mine",
+          mcpServers: { other, swallowkit: { command: "pnpm", args: expected, cwd: ".", env: { HTTP_PROXY: "proxy" } } },
+        });
+        expect(usesLegacyMcpVersion(directory)).toBe(false);
+        expect(configureMcp({ cwd: directory }, () => "2.0.0").migrated).toBe(false);
+      }
+      const custom = JSON.stringify({ mcpServers: { swallowkit: { command: "node", args: ["./mcp.js"] } } });
+      fs.writeFileSync(configPath, custom);
+      expect(() => configureMcp({ cwd: directory, version: "latest" })).toThrow(/does not name the swallowkit package/);
+      expect(fs.readFileSync(configPath, "utf8")).toBe(custom);
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
     }

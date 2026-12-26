@@ -277,7 +277,7 @@ my-app/
 |---------|----------------|------|
 | `AGENTS.md` | OpenAI Codex / 汎用エージェント | アーキテクチャ全体仕様、規約、命名規則、CLI コマンド、自律ループ手順 |
 | `CLAUDE.md` | Claude Code | 共通の `AGENTS.md` 規約を参照する参照指示ファイル |
-| `.mcp.json` | Claude Code / プロジェクト MCP 実行環境 | 起動ごとに `swallowkit-mcp` を解決し、`SWALLOWKIT_MCP_VERSION` で固定できる launcher |
+| `.mcp.json` | Claude Code / プロジェクト MCP 実行環境 | 起動ごとに `swallowkit-mcp` を解決し、`args` の版で固定できる launcher |
 | `.github/copilot-instructions.md` | GitHub Copilot | 主要ルールのサマリー（Copilot が自動読み込み） |
 | `.github/instructions/shared-models.instructions.md` | GitHub Copilot | `shared/models/**` 向けレイヤー別ルール |
 | `.github/instructions/bff-routes.instructions.md` | GitHub Copilot | Next.js: `app/api/**`、React: `bff/**` 向けレイヤー別ルール |
@@ -960,7 +960,7 @@ Azure CLI の選択中サブスクリプション以外が対象なら `--subscr
 
 ## swallowkit configure-mcp
 
-`.mcp.json` で起動する SwallowKit の版を選び直します。変更するのは `SWALLOWKIT_MCP_VERSION` だけです。
+`.mcp.json` で起動する SwallowKit の版を選び直します。変更するのは `args` にある SwallowKit の版だけで、ほかのサーバーや設定は残ります。旧形式の `${SWALLOWKIT_MCP_VERSION}` も移行します。
 
 ```bash
 npx swallowkit configure-mcp                 # auto: プロジェクトのほうが新しい場合を除き latest

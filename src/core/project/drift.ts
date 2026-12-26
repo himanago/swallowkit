@@ -9,10 +9,11 @@
  * - manifest-drift:     Manifest と実際のプロジェクト構造が一致していない
  */
 
+import * as fs from "fs";
 import * as path from "path";
 import { getSwallowKitVersion } from "../../version";
 import { hashFileIfExists } from "../operations/file-session";
-import { parseModelFile } from "../scaffold/model-parser";
+import { parseModelFile, parseScaffoldDisabled, toKebabCase } from "../scaffold/model-parser";
 import { ArtifactRecord, loadArtifactLedger } from "./artifacts";
 import { buildProjectManifest, readProjectManifest, SWALLOWKIT_MANIFEST_PATH } from "./manifest";
 
@@ -44,6 +45,7 @@ export interface DriftDetectionResult {
 
 function detectArtifactDrift(
   record: ArtifactRecord,
+  unscaffoldedModels: Set<string>,
   projectRoot: string,
   findings: DriftFinding[]
 ): void {
@@ -59,7 +61,9 @@ function detectArtifactDrift(
       entity: record.sourceModel,
       expected: record.contentHash,
       actual: "missing",
-      repairAction: record.sourceModel
+      repairAction: record.sourceModel && record.generator === "scaffold" && unscaffoldedModels.has(record.sourceModel)
+        ? `${record.sourceModel} declares "export const scaffold = false", so it is not regenerated. Restore the file from version control, or remove the declaration and re-plan scaffold.`
+        : record.sourceModel
         ? `Run "swallowkit machine apply scaffold ${record.sourceModel}" to regenerate the artifact.`
         : "Re-run the SwallowKit generator that produced this artifact.",
     });
@@ -85,15 +89,28 @@ function detectArtifactDrift(
   }
 }
 
+/** Models that no longer accept scaffold; advising a scaffold run for their leftovers would be a dead end. */
+async function findUnscaffoldedModels(records: ArtifactRecord[], projectRoot: string): Promise<Set<string>> {
+  const names = new Set<string>();
+  for (const name of new Set(records.flatMap((record) => record.sourceModel ?? []))) {
+    const modelPath = path.join(projectRoot, "shared", "models", `${toKebabCase(name)}.ts`);
+    if (fs.existsSync(modelPath) && parseScaffoldDisabled(fs.readFileSync(modelPath, "utf-8"))) names.add(name);
+  }
+  return names;
+}
+
 async function detectSchemaDrift(
   records: ArtifactRecord[],
   projectRoot: string,
+  unscaffoldedModels: Set<string>,
   findings: DriftFinding[]
 ): Promise<void> {
   const byModel = new Map<string, ArtifactRecord[]>();
 
   for (const record of records) {
     if (!record.schemaHash || !record.sourceModel) continue;
+    // Includes container migrations: the only repair for schema drift is a scaffold run, which these models refuse.
+    if (unscaffoldedModels.has(record.sourceModel)) continue;
     if (record.ownership === "extension-point" || record.ownership === "user-owned") continue;
     const modelRecords = byModel.get(record.sourceModel) ?? [];
     modelRecords.push(record);
@@ -183,10 +200,11 @@ export async function detectDrift(projectRoot: string = process.cwd()): Promise<
   const ledger = loadArtifactLedger(projectRoot);
 
   if (ledger) {
+    const unscaffoldedModels = await findUnscaffoldedModels(ledger.artifacts, projectRoot);
     for (const record of ledger.artifacts) {
-      detectArtifactDrift(record, projectRoot, findings);
+      detectArtifactDrift(record, unscaffoldedModels, projectRoot, findings);
     }
-    await detectSchemaDrift(ledger.artifacts, projectRoot, findings);
+    await detectSchemaDrift(ledger.artifacts, projectRoot, unscaffoldedModels, findings);
     detectGeneratorDrift(ledger.artifacts, findings);
   } else {
     findings.push({

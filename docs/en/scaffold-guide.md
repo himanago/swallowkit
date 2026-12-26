@@ -1093,3 +1093,59 @@ Plan shows new files and old UI deletions, warnings, conflicts and `requiresAppr
 React supports the same settings; generated routes move under `src/pages/` and the route loader discovers them. To inherit an existing React owner shell, compose generated routes beneath an application-owned React Router layout with `<Outlet />`, avoiding duplicate automatic registration. Next.js layouts are specific to App Router. No changes to dev ports, infrastructure, CI/CD, connectors or init defaults are needed for presentation settings.
 
 The repository's `examples/crud-ui-integration` contains an owner layout, CSS, model, full configuration and a four-screen acceptance checklist. `swallowkit machine inspect capabilities` exposes the exact configuration and migration commands.
+
+## Replace the text of generated CRUD pages
+
+Create `lib/crud-messages.ts` to replace the text of generated pages. The file belongs to your application, and scaffold never writes to it. Without it, generated pages are unchanged.
+
+```ts
+// lib/crud-messages.ts
+import type { Article } from '@my-app/shared';
+import { defineCrudMessages } from './crud-messages-runtime';
+
+export const crudMessages = defineCrudMessages<{ Article: Article }>({
+  common: {
+    createNew: '新規作成',
+    delete: '削除',
+    empty: '{name}はまだありません。',
+    confirmDelete: 'この項目を削除しますか？',
+    error: 'エラー: {message}',
+  },
+  models: {
+    Article: {
+      name: '記事',
+      fields: {
+        sourceUrls: { label: '参照元 URL', description: '根拠にしたページ', placeholder: 'https://example.com' },
+        status: { label: '状態', options: { draft: '下書き', published: '公開' } },
+      },
+    },
+  },
+});
+```
+
+Then run `plan scaffold` and `apply scaffold` for each model. The first apply generates `lib/crud-messages-runtime.ts` (types, defaults, and lookup), so the import above resolves only after that. Later text changes need no regeneration.
+
+- **Lookup order**: model text, then `common`, then the built-in text. `{name}` is the model's `name`, and `{message}` in `error` is the error detail.
+- **Fields**: `label`, `description`, `placeholder`, `invalid` (replaces every validation message of the field), and `options` (display names of enum values). Stored values do not change. Field names and enum values are type-checked against the shared Zod type.
+- **Operations and states**: buttons, headings, empty, loading, delete confirmation, and errors. The `CrudTextKey` type lists every key. The same text is used for `aria-label`.
+- **Missing text**: `plan scaffold` lists it as `ui-messages-missing`. It covers displayed text, field labels, and enum names; `description`, `placeholder`, and `invalid` are optional. Entries built from imports or function calls cannot be read and are not reported.
+- **Not covered**: error messages returned by the BFF or Functions are shown as they are, inside `error`.
+
+If you delete the dictionary, run scaffold again for every model that uses it.
+
+## Models without standard CRUD
+
+Declare `scaffold = false` in a model that is used only by your own API:
+
+```ts
+export const scaffold = false;
+```
+
+- `verify project` no longer reports `missing-bff-route` or `missing-functions-artifact` for it, and `inspect routes` omits it.
+- The Cosmos DB container and its migration are still required and created as before. For a hand-written model, use `swallowkit migrations add-model <model>`.
+- Running scaffold for the model stops with `model-scaffold-disabled` and writes nothing.
+- `dev --mock-connectors` does not mock its routes.
+- Files generated earlier are not deleted. Remove them yourself if you no longer need them; `inspect drift` still reports recorded files that are missing.
+- If another model references it, `plan scaffold` warns with `reference-model-without-crud`, because generated pages load the choices from `/api/<model>`.
+
+After adding the declaration, `verify project` may report `manifest-out-of-date`. Follow its suggested command to update the project metadata.

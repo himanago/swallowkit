@@ -6,6 +6,7 @@ import {
   lookupPublishedLatestVersion,
   readMcpConfigVersion,
   resolveMcpPinVersion,
+  usesLegacyMcpVersion,
   writeMcpConfigVersion,
 } from "../../core/project/mcp-config";
 import { resolveProjectSwallowKit } from "../../mcp/version-selection";
@@ -16,6 +17,8 @@ export interface ConfigureMcpResult {
   previousVersion: string | null;
   version: string;
   reason: string;
+  /** The launcher used the unsupported ${SWALLOWKIT_MCP_VERSION} form and was rewritten. */
+  migrated: boolean;
 }
 
 export function configureMcp(
@@ -25,6 +28,7 @@ export function configureMcp(
   const cwd = options.cwd ?? process.cwd();
   const requested = (options.version ?? "auto").trim();
   const previousVersion = readMcpConfigVersion(cwd);
+  const migrated = usesLegacyMcpVersion(cwd);
 
   let decision: { version: string; reason: string };
   if (requested === "auto") {
@@ -39,7 +43,7 @@ export function configureMcp(
   }
 
   writeMcpConfigVersion(cwd, decision.version);
-  return { previousVersion, ...decision };
+  return { previousVersion, migrated, ...decision };
 }
 
 export const configureMcpCommand = new Command("configure-mcp")
@@ -48,7 +52,8 @@ export const configureMcpCommand = new Command("configure-mcp")
   .action((options: { version?: string }) => {
     ensureSwallowKitProject("configure-mcp");
     const result = configureMcp({ version: options.version });
-    console.log(`${MCP_CONFIG_PATH}: SWALLOWKIT_MCP_VERSION ${result.previousVersion ?? "(unset)"} -> ${result.version}`);
+    console.log(`${MCP_CONFIG_PATH}: swallowkit@${result.previousVersion ?? "(unset)"} -> swallowkit@${result.version}`);
+    if (result.migrated) console.log("Migrated: the version is now written in args instead of the SWALLOWKIT_MCP_VERSION variable.");
     console.log(`Reason: ${result.reason}`);
     console.log("Restart the MCP server (or reload your agent) to apply the change.");
   });

@@ -28,6 +28,10 @@ pnpm exec swallowkit dev
 
 `auth.provider`が`swa`の場合は、SWA認証エミュレーターも http://localhost:4280 で起動します。認証付き画面には4280番ポートからアクセスしてください。SWA CLIが未導入の場合、`swallowkit dev`はプロジェクトに追加するコマンドを表示して、サーバー起動前に終了します。
 
+SWA のポートに届いた `/api/*` は BFF に転送されます。転送先は、Next.js 構成では Next.js 自身、React 構成ではマネージド BFF です。エミュレーターでログインした利用者の情報も、BFF と Functions に伝わります。
+
+SWA エミュレーターを起動する前に、フロントエンドの初回コンパイルを最長 5 分待ち、10 秒ごとに状況を表示します。待っている間にフロントエンドのプロセスが終了した場合は、すぐにエラーを出して停止します。
+
 ### Next.js のスタイル
 
 SwallowKit は Next.js の開発・ビルドに webpack を使います。
@@ -78,6 +82,8 @@ Python がなければ、uv は利用者の設定に従ってダウンロード�
 Windows の Smart App Control は、未署名の Python や仮想環境の実行ファイルを拒否することがあります。公式 CPython など信頼できる実行ファイルを uv で明示的に選択し、アプリケーション制御を無効にしないでください。実行に失敗した場合はパスを表示し、環境を保持します。
 
 ローカル Python の選択と、生成する Azure ランタイム・CI のバージョン（現在の GA 既定値は Python 3.14）は別です。Python 3.15 は現在 Azure Functions ではプレビューですが、Core Tools 4.14.0 が受け付けるのは現在 Python 3.10〜3.14 です。新しい Python で scaffold が通っても、`dev` には Core Tools が対応する Python を選んでください。Functions の起動が失敗した場合は、起動待ちとして続行せず dev を終了します。
+
+Core Tools は、Python の版を確認するときに、まれに `Destination is too short` で失敗します。原因は Core Tools 側にあり、プロジェクトの問題ではありません。`dev` は、この場合に限り 1 回だけ再試行します。
 
 スキーマ生成ツールのインストールでは、ソースからビルドする PyYAML の任意の高速化拡張を既定で無効にし、C コンパイラを不要にしています。`PYYAML_FORCE_LIBYAML` の明示指定は尊重します。
 

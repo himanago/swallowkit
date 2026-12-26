@@ -28,6 +28,10 @@ This normally starts both servers:
 
 When `auth.provider` is `swa`, it also starts the SWA authentication emulator at http://localhost:4280. Use port 4280 for authenticated UI testing. If SWA CLI is not installed, `swallowkit dev` prints the project-local installation command and exits before starting any servers.
 
+The SWA port forwards `/api/*` to the BFF: the Next.js server itself, or the managed Functions BFF for React. The user signed in through the emulator therefore reaches the BFF and Functions.
+
+Before starting the SWA emulator, `dev` waits up to 5 minutes for the frontend's first compile and prints progress every 10 seconds. If the frontend process exits, `dev` reports it and stops at once.
+
 ### Next.js styling
 
 SwallowKit uses webpack for Next.js development and builds. New projects
@@ -78,6 +82,8 @@ If Python is not installed, uv may download it according to your settings. New p
 On Windows with Smart App Control, an unsigned interpreter or venv executable may be blocked. Use a trusted interpreter (for example official CPython) and explicitly select it with uv; do not disable application-control policy. An execution failure reports the executable path and preserves the environment.
 
 Local interpreter selection is separate from the generated Azure runtime and CI version (Python 3.14, the current GA default). Python 3.15 is currently in Azure Functions preview; Core Tools 4.14.0 currently accepts only Python 3.10–3.14. Use an interpreter supported by your Core Tools version for `dev`, even if scaffold works with a newer Python. A Functions startup failure stops dev rather than reporting the backend as still warming up.
+
+Core Tools occasionally fails with `Destination is too short` while checking the Python version. This is a problem in Core Tools, not in your project. `dev` retries once in this case only.
 
 Schema-tool installation defaults to PyYAML's pure-Python mode when building from source, avoiding a C compiler requirement for its optional accelerator. An explicit `PYYAML_FORCE_LIBYAML` setting is respected.
 

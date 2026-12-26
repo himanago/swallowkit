@@ -2,9 +2,10 @@ import * as fs from "fs";
 import * as path from "path";
 import { authSchemeSlug, normalizeAuthConfig } from "../config";
 import { SWA_EXTERNAL_TOKEN_HEADER } from "../scaffold/auth-transport-generator";
-import { loadProjectManifest, buildProjectManifest, ProjectManifest, ProjectManifestEntity, SWALLOWKIT_MANIFEST_PATH } from "./manifest";
+import { loadProjectManifest, readProjectManifest, buildProjectManifest, ProjectManifest, ProjectManifestEntity, SWALLOWKIT_MANIFEST_PATH } from "./manifest";
 import { toCamelCase, toKebabCase } from "../scaffold/model-parser";
 import { inspectModelInfrastructure } from "./model-infrastructure";
+import { MCP_CONFIG_PATH, usesLegacyMcpVersion } from "./mcp-config";
 
 export type ProjectViolationSeverity = "error" | "warning";
 
@@ -34,7 +35,7 @@ function pushViolation(
 }
 
 function hasScaffoldedEntities(manifest: ProjectManifest): boolean {
-  return manifest.entities.length > 0;
+  return manifest.entities.some((entity) => entity.scaffold !== false);
 }
 
 function validateRequiredPaths(manifest: ProjectManifest, violations: ProjectViolation[]): void {
@@ -326,6 +327,16 @@ export async function validateProject(projectRoot: string = process.cwd()): Prom
     }
   }
 
+  if (usesLegacyMcpVersion(projectRoot)) {
+    pushViolation(violations, {
+      code: "mcp-config-legacy-version",
+      severity: "warning",
+      message: `${MCP_CONFIG_PATH} passes the SwallowKit version through an environment variable in args. MCP clients do not expand args from the server's own env, so the server cannot start.`,
+      location: { path: MCP_CONFIG_PATH },
+      suggestedFix: 'Run "swallowkit configure-mcp" to write the version directly in args. Other MCP servers and settings are preserved.',
+    });
+  }
+
   for (const finding of await inspectModelInfrastructure(projectRoot)) {
     pushViolation(violations, {
       code: finding.code,
@@ -337,7 +348,8 @@ export async function validateProject(projectRoot: string = process.cwd()): Prom
   }
 
   if (loaded.source === "file") {
-    validateManifestDrift(projectRoot, loaded.manifest, rebuilt.manifest, violations);
+    // Compare the stored file itself; loadProjectManifest already applies current scaffold declarations.
+    validateManifestDrift(projectRoot, readProjectManifest(projectRoot)!, rebuilt.manifest, violations);
   }
 
   return {

@@ -660,6 +660,9 @@ same generated structure.
   classes. Length/range/regex/item constraints are enforced natively; formats
   such as email remain Zod (BFF) validation. See `inspect capabilities`
   (sharedModels.nativeSchemaMapping).
+- For a model served only by custom APIs, declare `export const scaffold = false;`.
+  It has no standard CRUD: scaffold is blocked and verify does not expect its
+  routes. Its Cosmos container migration is still required.
 - Cosmos DB containers use PascalCase plural names and default to `/id` as the
   partition key unless the model declares another key, e.g.
   `export const partitionKey = '/learnerId';` (the field must exist in the
@@ -728,7 +731,7 @@ Do:
 Use `{{pm}}`, the package manager selected for this project. Do not introduce another package manager or lockfile. Use `{{runCmd}} swallowkit` for the project-local CLI. The MCP launcher intentionally resolves `latest` independently.
 Exception for prerelease projects: when the project's SwallowKit is newer than
 the published `latest` (for example `2.0.0-alpha.3` while `latest` is `1.1.2`),
-`.mcp.json` may pin `SWALLOWKIT_MCP_VERSION` to the project version, and a
+`.mcp.json` may pin `swallowkit@<version>` in `args` to the project version, and a
 `latest` launcher that supports it hands the session to the project-installed
 MCP. Run `{{runCmd}} swallowkit configure-mcp` to re-select the version (it
 returns to `latest` once `latest` is at least the project version). Until MCP
@@ -737,3 +740,5 @@ reports the project version, prefer `{{runCmd}} swallowkit machine ...`.
 ## CRUD UI integration
 
 Configure `ui.models.ModelName` in swallowkit.config.js/json for `basePath`, `classNames`, and `navigation` (listBack/detailBack/createCancel/createSuccess/editCancel/editSuccess). Use `{id}` only for detailBack/editCancel/editSuccess; the generator encodes the record ID. Use plan/apply scaffold for existing models and inspect old UI deletions and conflicts before approving. Keep theme CSS and parent layouts application-owned; never hand-edit generated CRUD files. These settings do not change `/api/` or backend contracts. Next.js inherits parent App Router layouts; React uses React Router layout composition. Inspect `machine inspect capabilities` for exact formats.
+
+To replace generated page text (labels, descriptions, placeholders, enum names, buttons, states, errors), edit the application-owned `lib/crud-messages.ts`, never the generated pages. After creating it, plan/apply scaffold; the plan reports missing text as `ui-messages-missing`. Do not edit the generated `lib/crud-messages-runtime.ts`.
