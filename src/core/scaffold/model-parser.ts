@@ -18,6 +18,11 @@ export interface ModelParserOptions {
   executeNode?: typeof execFileSync;
   schemaName?: string;
   modelName?: string;
+  /**
+   * Keep fields whose Zod type cannot be generated as `type: "unsupported"` with a parser warning.
+   * Only for callers that never generate code or data from the fields.
+   */
+  tolerateUnsupportedFields?: boolean;
 }
 
 export interface ModelInfo {
@@ -56,7 +61,8 @@ export interface FieldConstraints {
 
 export interface FieldInfo {
   name: string;
-  type: string; // "string" | "number" | "boolean" | "date" | "object" | "array"
+  type: string; // "string" | "number" | "boolean" | "date" | "object" | "array"（tolerateUnsupportedFields 指定時のみ "unsupported"）
+  unsupportedZodType?: string; // type が "unsupported" の場合の Zod 型名
   isOptional: boolean;
   isNullable?: boolean;
   isArray: boolean;
@@ -145,7 +151,9 @@ async function parseModelFileInternal(
       await parseModelFileInternal(dependencyPath, { ...options, schemaName: reference.schemaName, modelName: reference.modelName }, nextDependencyStack);
     }
   }
-  const parsedSchema = await extractFieldsFromSchema(modelPath, schemaName, options.executeNode ?? execFileSync);
+  const parsedSchema = await extractFieldsFromSchema(
+    modelPath, schemaName, options.executeNode ?? execFileSync, options.tolerateUnsupportedFields ?? false
+  );
   const fields = parsedSchema.fields;
   const parserWarnings = [...parsedSchema.warnings];
 
@@ -227,7 +235,12 @@ function resolveModelSchemaName(modelPath: string, content: string, modelName: s
     throw new MachineCommandError(
       "model-schema-ambiguous",
       `Could not select the schema for ${modelName} in ${modelPath}.`,
-      { filePath: modelPath, model: modelName, candidates: matching.length > 0 ? matching : candidates },
+      {
+        filePath: modelPath,
+        model: modelName,
+        candidates: matching.length > 0 ? matching : candidates,
+        nextAction: `Export exactly one schema named ${modelName} or ${modelName}Schema.`,
+      },
       "blocked"
     );
   }
@@ -235,7 +248,12 @@ function resolveModelSchemaName(modelPath: string, content: string, modelName: s
   throw new MachineCommandError(
     "model-schema-not-found",
     `Could not find an exported Zod object schema for ${modelName} in ${modelPath}.`,
-    { filePath: modelPath, model: modelName, candidates },
+    {
+      filePath: modelPath,
+      model: modelName,
+      candidates,
+      nextAction: `Export a schema from this file, for example: export const ${modelName} = z.object({ id: z.string() });`,
+    },
     "blocked"
   );
 }
@@ -713,7 +731,8 @@ function staticParseFields(modelPath: string, schemaName: string, stack = new Se
 async function extractFieldsFromSchema(
   modelPath: string,
   schemaName: string,
-  executeNode: typeof execFileSync
+  executeNode: typeof execFileSync,
+  tolerateUnsupportedFields: boolean
 ): Promise<ParsedSchemaFields> {
   const staticFields = staticParseFields(modelPath, schemaName);
   if (staticFields) return { fields: staticFields, mode: "static-ast", warnings: [] };
@@ -736,6 +755,8 @@ async function extractFieldsFromSchema(
     const tempScript = path.join(tempDirectory, 'inspect.mjs');
     const scriptCode = `
   import { ${schemaName} as schema } from './${path.basename(compiledModel)}';
+
+const TOLERATE_UNSUPPORTED = ${JSON.stringify(tolerateUnsupportedFields)};
 
 // Zod v3 (_def.typeName) と v4 (_zod.def.type) の両方に対応
 const FORMATS = { email: 'email', url: 'uri', uuid: 'uuid', guid: 'uuid', datetime: 'date-time', date: 'date', time: 'time' };
@@ -879,6 +900,7 @@ function describe(key, input) {
 
   const typeLabel = (d && d.type) || name || 'unknown';
   if (!info.type || ((typeLabel === 'enum' || name === 'ZodEnum' || name === 'ZodNativeEnum') && (!enumValues || enumValues.length === 0))) {
+    if (TOLERATE_UNSUPPORTED) { info.type = 'unsupported'; info.unsupportedZodType = typeLabel; return info; }
     throw new Error('Unsupported or ambiguous Zod field "' + key + '" (' + typeLabel + ')');
   }
   if (enumValues) info.enumValues = enumValues;
@@ -905,6 +927,8 @@ if (rootShape) {
       const result = executeNode(process.execPath, [tempScript], {
         encoding: 'utf8',
         cwd: projectRoot,
+        // Keep the child's stack trace out of the console; failures are reported as structured errors.
+        stdio: ['ignore', 'pipe', 'pipe'],
       });
       
       const stdout = result;
@@ -951,7 +975,14 @@ if (rootShape) {
       throw new MachineCommandError(
         "schema-field-unsupported",
         `Cannot analyze ${path.basename(modelPath)} schema ${schemaName}, field ${field}: ${explanation}`,
-        { filePath: modelPath, schemaName, field, reason, explanation },
+        {
+          filePath: modelPath,
+          schemaName,
+          field,
+          reason,
+          explanation,
+          nextAction: `Change ${field} to a supported Zod type, such as a string, number, boolean, date, enum, z.object({...}), or an array of these.`,
+        },
         "blocked"
       );
     }
@@ -970,7 +1001,16 @@ if (rootShape) {
     if (tempDirectory) fs.rmSync(tempDirectory, { recursive: true, force: true });
   }
   
-  return { fields, mode: "dynamic", warnings: [] };
+  return { fields, mode: "dynamic", warnings: collectUnsupportedFieldWarnings(fields, modelPath, schemaName) };
+}
+
+function collectUnsupportedFieldWarnings(fields: FieldInfo[], modelPath: string, parentPath: string): string[] {
+  return fields.flatMap((field) => {
+    const fieldPath = `${parentPath}.${field.name}`;
+    return field.unsupportedZodType
+      ? [`schema-field-unsupported: ${path.basename(modelPath)} ${fieldPath} (${field.unsupportedZodType}) cannot be generated by scaffold.`]
+      : collectUnsupportedFieldWarnings(field.objectFields ?? [], modelPath, fieldPath);
+  });
 }
 
 /**
@@ -1237,7 +1277,10 @@ export function toKebabCase(str: string): string {
  * @param modelsDir モデルディレクトリのパス（デフォルト: "shared/models"）
  * @returns モデル情報の配列
  */
-export async function getAllModels(modelsDir: string = "shared/models"): Promise<ModelInfo[]> {
+export async function getAllModels(
+  modelsDir: string = "shared/models",
+  options: Pick<ModelParserOptions, "tolerateUnsupportedFields"> = {}
+): Promise<ModelInfo[]> {
   const cwd = process.cwd();
   const fullModelsDir = path.join(cwd, modelsDir);
   
@@ -1262,7 +1305,7 @@ export async function getAllModels(modelsDir: string = "shared/models"): Promise
     if (relativePath === "shared/models/auth.ts" && artifact?.generator === "add-auth") {
       continue;
     }
-    models.push(await parseModelFile(modelPath));
+    models.push(await parseModelFile(modelPath, options));
   }
 
   const modelByPath = new Map(models.map((model) => [path.resolve(model.filePath), model]));
@@ -1293,6 +1336,7 @@ export async function getAllModels(modelsDir: string = "shared/models"): Promise
             schemaName: model.schemaName,
             field: "id",
             reason: "Persistent models require id: z.string() with no optional, nullable, or array wrapper.",
+            nextAction: "Declare the field as id: z.string().",
           },
           "blocked"
         );
@@ -1332,6 +1376,7 @@ export async function getAllModels(modelsDir: string = "shared/models"): Promise
         schemaName: model.schemaName,
         candidates: unclassified.map((candidate) => candidate.name),
         reason: "A schema without a required string id must be reachable as a nested helper from a persistent entity.",
+        nextAction: "Add id: z.string() to make it an entity, or reference the schema from a persistent model.",
       },
       "blocked"
     );

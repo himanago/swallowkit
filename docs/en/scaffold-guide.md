@@ -350,7 +350,8 @@ C# and Python schema assets are derived from Zod through OpenAPI. Types come fro
 
 `z.record(...)` is currently unsupported for persistent models. Model analysis
 fails closed with a structured `ZodRecord` diagnostic rather than dropping the
-field or generating an incorrectly typed target model.
+field or generating an incorrectly typed target model. `swallowkit dev` only
+warns about such fields, unless `--mock-connectors` is used.
 
 | Zod | OpenAPI | C# | Python |
 | --- | --- | --- | --- |

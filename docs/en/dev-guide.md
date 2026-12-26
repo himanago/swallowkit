@@ -42,7 +42,7 @@ configuration; a Turbopack-only CSS loader does not run with webpack.
 
 When `swallowkit dev` runs in a Git linked worktree, it automatically isolates that worktree's local Cosmos DB data. All worktrees share the same Cosmos DB Emulator process, but linked worktrees append an eight-character hash of the canonical worktree root path to the configured database name. For example, `MyAppDatabase` becomes `MyAppDatabase_a31f92c4`.
 
-The main worktree keeps the existing database name without a suffix. Seed replacement and `create-dev-seeds --from-emulator` use the resolved database, so parallel coding agents in different linked worktrees do not delete or replace each other's containers or data. The startup log shows the resolved database name and whether worktree isolation is enabled.
+The main worktree keeps the existing database name without a suffix. Seed replacement and `create-dev-seeds --from-emulator` use the resolved database, so parallel coding agents in different linked worktrees do not delete or replace each other's containers or data. The startup log shows the resolved database name and whether worktree isolation is enabled. If Cosmos DB initialization fails, Functions does not start, so it never falls back to the database without a suffix. The suffixed name is also passed to Functions when initialization is skipped because `CosmosDBConnection` is not configured.
 
 ### Options
 

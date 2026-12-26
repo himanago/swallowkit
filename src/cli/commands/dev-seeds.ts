@@ -8,7 +8,7 @@ import {
   AZURE_SEED_MAX_DOCUMENTS,
   AZURE_SEED_NAME_PATTERN,
 } from "../../core/project/bootstrap-constants";
-import { FieldInfo, ModelInfo, getAllModels, toKebabCase } from "../../core/scaffold/model-parser";
+import { FieldInfo, ModelInfo, ModelParserOptions, getAllModels, toKebabCase } from "../../core/scaffold/model-parser";
 import { resolveCosmosDatabaseNameForWorktree } from "./cosmos-worktree-isolation";
 import type { GitCommandRunner } from "./cosmos-worktree-isolation";
 
@@ -53,6 +53,8 @@ export type ResolveLocalCosmosConnectionResult =
       ok: false;
       reason: "missing-local-settings" | "missing-connection-string" | "invalid-connection-string";
       localSettingsPath: string;
+      /** Set only in a linked worktree, so callers can keep isolation without a connection string. */
+      isolatedDatabaseName?: string;
     };
 
 interface ExportedContainerDocuments {
@@ -100,8 +102,11 @@ export function parseSeedDocuments(content: string, filePath: string): SeedDocum
   throw new Error(`${filePath} must contain a JSON object or an array of JSON objects.`);
 }
 
-export async function loadProjectModels(modelsDir: string = "shared/models"): Promise<ModelInfo[]> {
-  return getAllModels(modelsDir);
+export async function loadProjectModels(
+  modelsDir: string = "shared/models",
+  options: Pick<ModelParserOptions, "tolerateUnsupportedFields"> = {}
+): Promise<ModelInfo[]> {
+  return getAllModels(modelsDir, options);
 }
 
 export function buildDefaultCosmosDatabaseName(packageName: string): string {
@@ -141,8 +146,25 @@ export function resolveLocalCosmosConnectionInfo(
   } = {}
 ): ResolveLocalCosmosConnectionResult {
   const localSettingsPath = path.join(functionsDir, "local.settings.json");
+  const resolveDatabaseName = (configuredName?: string) => resolveCosmosDatabaseNameForWorktree(
+    configuredName || defaultDatabaseName,
+    worktreeOptions.cwd,
+    worktreeOptions.runGit
+  );
+  const unavailable = (
+    reason: Extract<ResolveLocalCosmosConnectionResult, { ok: false }>["reason"],
+    configuredName?: string
+  ): ResolveLocalCosmosConnectionResult => {
+    const { databaseName, worktreeIsolationEnabled } = resolveDatabaseName(configuredName);
+    return {
+      ok: false,
+      reason,
+      localSettingsPath,
+      ...(worktreeIsolationEnabled ? { isolatedDatabaseName: databaseName } : {}),
+    };
+  };
   if (!fs.existsSync(localSettingsPath)) {
-    return { ok: false, reason: "missing-local-settings", localSettingsPath };
+    return unavailable("missing-local-settings");
   }
 
   const localSettings = JSON.parse(fs.readFileSync(localSettingsPath, "utf-8")) as {
@@ -154,20 +176,15 @@ export function resolveLocalCosmosConnectionInfo(
   const connectionString = localSettings.Values?.CosmosDBConnection;
 
   if (!connectionString) {
-    return { ok: false, reason: "missing-connection-string", localSettingsPath };
+    return unavailable("missing-connection-string", localSettings.Values?.COSMOS_DB_DATABASE_NAME);
   }
 
   const parsedConnection = parseCosmosConnectionString(connectionString);
   if (!parsedConnection) {
-    return { ok: false, reason: "invalid-connection-string", localSettingsPath };
+    return unavailable("invalid-connection-string", localSettings.Values?.COSMOS_DB_DATABASE_NAME);
   }
 
-  const baseDatabaseName = localSettings.Values?.COSMOS_DB_DATABASE_NAME || defaultDatabaseName;
-  const databaseNameResolution = resolveCosmosDatabaseNameForWorktree(
-    baseDatabaseName,
-    worktreeOptions.cwd,
-    worktreeOptions.runGit
-  );
+  const databaseNameResolution = resolveDatabaseName(localSettings.Values?.COSMOS_DB_DATABASE_NAME);
 
   return {
     ok: true,
