@@ -1,8 +1,22 @@
 # 対象バージョン
 
-このサイトは SwallowKit **2.x** 安定版（現在は `2.2.0`）の仕様を説明しています。
+このサイトは SwallowKit **2.x** 安定版（現在は `2.3.0`）の仕様を説明しています。
 旧系列の **1.x** とは仕様が異なります。
 1.x で作成したプロジェクトに、このサイトの手順をそのまま適用しないでください。
+
+## 2.3.0 の新機能
+
+- 生成された CRUD 画面の文言をアプリ側で管理できます。型付きの `lib/crud-messages.ts` に、項目名・説明・プレースホルダー・enum の表示名・操作・見出し・空表示・読み込み中・削除確認・エラーを記述します。保存値は変わらず、scaffold は辞書を上書きしません。不足している文言は plan に表示します。辞書のないプロジェクトの生成結果は従来と同じです。詳細は [scaffold ガイド](./scaffold-guide.md)を参照してください。
+- 標準 CRUD が不要なモデルに `export const scaffold = false` を宣言できます。ルートや生成物の不足として報告されず、scaffold は理由を示して停止します。Cosmos のコンテナーとマイグレーションは引き続き管理されます。
+- `.mcp.json` の `args` に SwallowKit のバージョンを直接書くようにしました。親プロセスの環境変数がなくても Claude Code から接続できます。**既存プロジェクトでは `swallowkit configure-mcp` を実行して旧形式から移行してください。** 他の MCP サーバーの設定は保持されます。
+- Next.js の `swallowkit dev` で、SWA エミュレーターのポートの `/api/*` が、サインイン中のユーザー情報とともに BFF へ届くようになりました。
+- `swallowkit dev` はフロントエンドの起動を最大 300 秒待ち、待っている対象を表示します。フロントエンドのプロセスが終了した場合はすぐにエラーにします。Core Tools が Python のバージョン確認で「Destination is too short」により失敗した場合は、1 回だけ再試行します。
+
+### 2.3.0 で動作が変わる点
+
+- `swallowkit dev` は、モデル解析・Cosmos DB の初期化・シード投入のいずれかに失敗すると、Functions を起動せず終了コード 1 で終了します。以前は、worktree の接尾辞がない DB に接続したまま続行することがありました。`CosmosDBConnection` の形式が不正な場合もエラーになります。
+- linked worktree で `CosmosDBConnection` がない場合も、接尾辞付きの DB 名を Functions に渡します。このため、`CosmosDBConnection__accountEndpoint` で接続しているプロジェクトでは、linked worktree での接続先 DB 名が変わります。
+- `z.record` など scaffold が対応していない項目は、`dev` のコンテナー作成では警告にとどまります。scaffold と `--mock-connectors` では従来どおりエラーになります。
 
 ## 2.2.0 の新機能
 
@@ -48,10 +62,10 @@ pnpm を使う場合は、初期化を `pnpm dlx swallowkit init my-app --fronte
 作成したプロジェクト内では `pnpm exec swallowkit ...` を使ってください。
 バージョンタグを省略しても npm の安定版を取得します。
 
-同じバージョンで再現する場合は、パッケージセレクター `swallowkit@2.2.0` を明示します。例:
+同じバージョンで再現する場合は、パッケージセレクター `swallowkit@2.3.0` を明示します。例:
 
 ```sh
-npx swallowkit@2.2.0 init my-app --frontend react --package-manager npm
+npx swallowkit@2.3.0 init my-app --frontend react --package-manager npm
 ```
 既存の 1.x プロジェクトへの `init` の再実行は移行手順ではありません。依存関係、設定、生成物の差分を確認し、別の作業ブランチで移行を検証してください。
 

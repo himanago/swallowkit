@@ -1,7 +1,21 @@
 # Documentation versions
 
-This site documents the stable SwallowKit **2.x** release, currently `2.2.0`.
+This site documents the stable SwallowKit **2.x** release, currently `2.3.0`.
 It differs from the legacy **1.x** release. Do not apply these instructions unchanged to a project created with 1.x.
+
+## New in 2.3.0
+
+- Applications can own the text of generated CRUD pages. A typed `lib/crud-messages.ts` sets field labels, descriptions, placeholders, enum display names, actions, headings, and empty, loading, delete-confirmation, and error text. Stored values do not change, scaffold never overwrites the dictionary, and plans list missing text. Projects without a dictionary keep their existing output. See the [scaffold guide](./scaffold-guide.md).
+- Declare `export const scaffold = false` in a model that needs no standard CRUD. Its missing routes and artifacts are not reported, scaffold stops with the reason, and its Cosmos container and migrations are still managed.
+- `.mcp.json` now contains the SwallowKit version directly in `args`, so Claude Code can connect without a parent environment variable. **Existing projects must run `swallowkit configure-mcp` to migrate the old form.** Other MCP servers are preserved.
+- With Next.js, `/api/*` on the SWA emulator port of `swallowkit dev` now reaches the BFF with the signed-in user.
+- `swallowkit dev` waits up to 300 seconds for the frontend, shows what it is waiting for, and fails as soon as the frontend process exits. It retries once when Core Tools fails its Python version check with "Destination is too short".
+
+### Changed behavior in 2.3.0
+
+- `swallowkit dev` exits with code 1, without starting Functions, when model analysis, Cosmos DB initialization, or seeding fails. Previously it could continue against the database without the worktree suffix. An invalid `CosmosDBConnection` is also an error.
+- In a linked worktree without `CosmosDBConnection`, Functions also receives the suffixed database name. Projects that connect with `CosmosDBConnection__accountEndpoint` therefore use a different database name in linked worktrees.
+- Fields that scaffold does not support, such as `z.record`, only produce a warning when `dev` creates containers. Scaffold and `--mock-connectors` still reject them.
 
 ## New in 2.2.0
 
@@ -47,10 +61,10 @@ For pnpm, initialize with `pnpm dlx swallowkit init my-app --frontend react --pa
 Inside the project, use `pnpm exec swallowkit ...`.
 Omitting the version tag also selects the stable npm release.
 
-For a reproducible version, use the explicit package selector `swallowkit@2.2.0`, for example:
+For a reproducible version, use the explicit package selector `swallowkit@2.3.0`, for example:
 
 ```sh
-npx swallowkit@2.2.0 init my-app --frontend react --package-manager npm
+npx swallowkit@2.3.0 init my-app --frontend react --package-manager npm
 ```
 Running `init` again in an existing 1.x project is not a migration procedure. Review dependency,
 configuration, and generated-file differences, then validate the migration on a separate branch.
