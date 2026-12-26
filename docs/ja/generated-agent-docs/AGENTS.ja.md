@@ -464,6 +464,7 @@ Cosmos を使うモデルでは、本番は Azure Cosmos DB、ローカルは Co
 - `create-model` と plan/apply scaffold は、手書きモデルを含め、不足するエクスポートを `shared/index.ts` に追記します。マーカーはなく、既存内容を保持し、手動での追記もできます。
 - `id` は必須の `z.string()` です。バックエンド管理の `createdAt` と `updatedAt` は任意項目にできます。
 - `partitionKey`、`authPolicy`、`displayName`、`connectorConfig` はエクスポートした定数で指定できます。正確な書式は `{{runCmd}} swallowkit machine inspect capabilities` の `modelDeclarations` を確認してください。
+- 独自 API だけで使うモデルには `export const scaffold = false;` を宣言します。標準 CRUD を持たないため、scaffold は止まり、verify も経路を求めません。Cosmos DB のコンテナーの migration は引き続き必要です。
 - Cosmos DB のコンテナー名は PascalCase の複数形です。パーティションキーの既定値は `/id` で、たとえば `export const partitionKey = '/learnerId';` で変更できます。指定するフィールドはスキーマ内に定義してください。パーティションキーの値は変更できません。生成された更新 API は、本文でその値を変えると 400 を返します。値を変えるには、アイテムを削除して作り直してください（2 つの操作は別々に実行され、アトミックではありません）。
 
 <!-- source-section: Everyday Commands -->
@@ -515,3 +516,5 @@ worktree 内にいるというだけで分離済みと判断せず、解決済�
 ## CRUD UI の統合
 
 `swallowkit.config.js/json` の `ui.models.ModelName` で `basePath`、`classNames`、`navigation` を設定します。 `navigation` は `listBack` / `detailBack` / `createCancel` / `createSuccess` / `editCancel` / `editSuccess` です。 `{id}` は `detailBack` / `editCancel` / `editSuccess` のみで使え、ID は URL エンコードされます。既存モデルは plan/apply scaffold で移行し、旧 UI の削除と衝突を確認してから承認してください。テーマ CSS と親レイアウトは利用側が所有し、生成 CRUD は手編集しません。 `/api/` とバックエンド契約は変わりません。Next.js は App Router の親 layout、React は React Router のレイアウト構成を使います。正確な形式は `machine inspect capabilities` で確認してください。
+
+生成画面の文言（表示名、説明、入力例、enum の表示名、ボタン、状態、エラー）を変えるときは、生成画面ではなく、利用側が所有する `lib/crud-messages.ts` を編集します。作成後に plan/apply scaffold を実行すると、足りない文言が `ui-messages-missing` として plan に出ます。生成される `lib/crud-messages-runtime.ts` は編集しません。

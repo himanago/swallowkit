@@ -304,7 +304,7 @@ the schema, shared export, migration, manifest, and artifact ledger.
 
 ## Generated Project Bootstrap
 
-`swallowkit init` writes a project-scoped `.mcp.json` file at the repository root. It resolves and launches the latest SwallowKit MCP entrypoint on each start; set `SWALLOWKIT_MCP_VERSION` in the file to pin a version.
+`swallowkit init` writes a project-scoped `.mcp.json` file at the repository root. It resolves and launches the latest SwallowKit MCP entrypoint on each start; replace `latest` in `args` (or run `swallowkit configure-mcp --version <semver>`) to pin a version.
 
 Example shape:
 
@@ -313,8 +313,7 @@ Example shape:
   "mcpServers": {
     "swallowkit": {
       "command": "pnpm",
-      "args": ["--package", "swallowkit@${SWALLOWKIT_MCP_VERSION}", "dlx", "swallowkit-mcp"],
-      "env": { "SWALLOWKIT_MCP_VERSION": "latest" },
+      "args": ["dlx", "--package", "swallowkit@latest", "swallowkit-mcp"],
       "cwd": "."
     }
   }
@@ -327,17 +326,21 @@ Practical behavior:
 - **GitHub Copilot CLI** can also discover workspace `.mcp.json` servers
 - **Other agents / Codex-style runtimes** can reuse the same launcher when their MCP client supports project-level config; otherwise they should use the machine CLI fallback
 
-The generated instruction files (`AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`) explicitly tell agents to prefer MCP tools when available and fall back to `swallowkit machine ...` when they are not. The launcher uses the project package manager: pnpm for pnpm projects, or `npx --yes --package swallowkit@${SWALLOWKIT_MCP_VERSION} swallowkit-mcp` for npm projects. Network access is needed when the selected version is not cached. MCP intentionally defaults to `latest`; normal project commands use the locally installed CLI.
+The generated instruction files (`AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`) explicitly tell agents to prefer MCP tools when available and fall back to `swallowkit machine ...` when they are not. The launcher uses the project package manager: pnpm for pnpm projects, or `npx --yes --package swallowkit@latest swallowkit-mcp` for npm projects. Network access is needed when the selected version is not cached. MCP intentionally defaults to `latest`; normal project commands use the locally installed CLI.
 
 ### MCP version selection
 
 `latest` is intentional: projects created with older releases still receive the current stable tools. A prerelease project can be newer than `latest`, so SwallowKit applies these rules:
 
-- `init` keeps `latest` unless the SwallowKit version used for init is newer than the published `latest` (for example `2.0.0-alpha.3` while `latest` is `1.1.2`). Then `SWALLOWKIT_MCP_VERSION` is pinned to that version.
+- `init` keeps `latest` unless the SwallowKit version used for init is newer than the published `latest` (for example `2.0.0-alpha.3` while `latest` is `1.1.2`). Then the version in `args` is pinned to that version.
 - A launcher started as `latest` (or without a version) compares itself with the project-installed `swallowkit` by semantic-version precedence. When the project is newer, it hands the session to the project's own `swallowkit-mcp`. Once `latest` catches up (for example `2.0.0` versus `2.0.0-alpha.3`), `latest` is used again.
-- An explicit `SWALLOWKIT_MCP_VERSION` other than `latest` is always honored. A pinned server warns with `mcp-older-than-project` when it is older than the project, and with `mcp-pin-outdated` when the published `latest` has caught up with the pin.
+- An explicit version other than `latest` is always honored. A pinned server warns with `mcp-older-than-project` when it is older than the project, and with `mcp-pin-outdated` when the published `latest` has caught up with the pin.
 - Every MCP response includes `metadata.swallowkitVersion` and `metadata.mcp` (`version`, `requestedVersion`, `projectVersion`, `selection`, `delegated`, `delegatedFrom`). Version warnings appear in `metadata.warnings` together with `nextActions`.
-- `swallowkit configure-mcp [--version auto|latest|<semver>]` changes only the version in `.mcp.json`. `auto` (default) selects `latest` unless the project is newer.
+- `swallowkit configure-mcp [--version auto|latest|<semver>]` changes only the SwallowKit version in `.mcp.json`; other MCP servers and settings are preserved. `auto` (default) selects `latest` unless the project is newer.
+
+#### Migrate a `.mcp.json` that cannot connect
+
+SwallowKit 2.2.0 and earlier wrote `swallowkit@${SWALLOWKIT_MCP_VERSION}` in `args` and set the variable in the same server's `env`. MCP clients do not expand `args` from that `env`, so the connection closes at startup. `verify project` reports this as `mcp-config-legacy-version`. Run `swallowkit configure-mcp` with a version that includes this fix, then restart the MCP server.
 
 Delegation only works when the `latest` release itself contains it. With `2.0.0` published as `latest`, stable 2.x projects can use the current MCP release; prerelease projects newer than `latest` remain pinned to their own version. Generated instructions also tell agents to use `swallowkit machine ...` whenever MCP reports an older version than the project.
 

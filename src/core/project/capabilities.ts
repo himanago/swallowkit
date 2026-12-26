@@ -9,6 +9,7 @@
  */
 
 import { getSwallowKitVersion } from "../../version";
+import { CRUD_MESSAGES_PATH, CRUD_MESSAGES_RUNTIME_PATH, CRUD_TEXT_DEFAULTS } from "../scaffold/ui-messages";
 
 export interface CapabilityModelDeclaration {
   name: string;
@@ -47,6 +48,7 @@ export interface CapabilitiesContract {
   };
   generatedCrud: {
     uiConfiguration: { configPath: string; modelKey: string; basePath: string; classNames: string[]; classNamesBehavior: string; navigation: string[]; idPlaceholder: string; migration: string[]; example: unknown };
+    messages: { path: string; runtimePath: string; format: string; textKeys: string[]; fieldKeys: string[]; behavior: string[] };
     guarantees: string[];
     notGuaranteed: string[];
     guidance: string[];
@@ -103,6 +105,13 @@ export function inspectCapabilities(): CapabilitiesContract {
         required: false,
         description: "Human-readable name used by generated UI. Defaults to the model name.",
         format: "export const displayName = 'Todo';",
+      },
+      {
+        name: "scaffold",
+        required: false,
+        description:
+          "Declare false for a model used only by custom APIs. It then has no standard CRUD: plan/apply/generate scaffold blocks with model-scaffold-disabled, verify does not report missing CRUD artifacts, and inspect routes omits it. Its Cosmos DB container and migration are unaffected.",
+        format: "export const scaffold = false;",
       },
       {
         name: "partitionKey",
@@ -205,6 +214,20 @@ export function inspectCapabilities(): CapabilitiesContract {
         idPlaceholder: '{id} is supported only in detailBack/editCancel/editSuccess and is encoded with encodeURIComponent. All targets must be same-origin static paths. Defaults: listBack=/, other targets=list. Delete updates the list row or returns to list.',
         migration: ['Edit ui.models.ModelName in the project config.', 'swallowkit plan scaffold editorial-brief', 'Review creates, updates, old UI deletes, conflicts and requiresApproval. Modified/untracked files require --approve; fingerprints reject stale plans.', 'swallowkit apply scaffold --plan <planId> [--approve]', 'Old URLs return 404. For compatibility add application-owned Next.js redirects in next.config.ts; protect exact old/new paths and slash-delimited descendants before broad SWA rules. Do not edit generated CRUD files.'],
         example: { ui: { models: { EditorialBrief: { basePath: '/owner/editorial-brief', classNames: { heading: 'editor-heading', input: 'editor-input', link: 'editor-link' }, navigation: { listBack: '/owner', detailBack: '/owner/editorial-brief', createCancel: '/owner/editorial-brief', createSuccess: '/owner/editorial-brief', editCancel: '/owner/editorial-brief/{id}', editSuccess: '/owner/editorial-brief/{id}' } } } } },
+      },
+      messages: {
+        path: CRUD_MESSAGES_PATH,
+        runtimePath: CRUD_MESSAGES_RUNTIME_PATH,
+        format:
+          "import type { Todo } from '<shared package>';\nimport { defineCrudMessages } from './crud-messages-runtime';\nexport const crudMessages = defineCrudMessages<{ Todo: Todo }>({ common: { delete: '...' }, models: { Todo: { name: '...', fields: { status: { label: '...', options: { open: '...' } } } } } });",
+        textKeys: Object.keys(CRUD_TEXT_DEFAULTS),
+        fieldKeys: ["label", "description", "placeholder", "invalid", "options"],
+        behavior: [
+          "Optional and application-owned: scaffold never writes the dictionary. Without it, generated pages keep the built-in text.",
+          "Create the dictionary, then plan/apply scaffold for each model; the runtime file it imports is generated on the first apply. Later text changes need no regeneration.",
+          "Lookup order: model text, common, built-in text. {name} is the model's name; {message} is the detail in error. Stored values never change.",
+          "plan scaffold reports entries that fall back to built-in text as ui-messages-missing.",
+        ],
       },
       guarantees: [
         "Generated CRUD endpoints enforce the model's authPolicy (authentication + role checks).",

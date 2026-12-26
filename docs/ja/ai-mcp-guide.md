@@ -304,7 +304,7 @@ Azure マイグレーションタグとデプロイ履歴 を読み取り専用�
 
 ## 生成プロジェクトでの初期設定
 
-`swallowkit init` は、リポジトリルートにプロジェクト単位のな `.mcp.json` を出力します。起動ごとに最新の SwallowKit MCP entrypoint を解決し、固定する場合はファイル内の `SWALLOWKIT_MCP_VERSION` を変更します。
+`swallowkit init` は、リポジトリルートにプロジェクト単位のな `.mcp.json` を出力します。起動ごとに最新の SwallowKit MCP entrypoint を解決し、固定する場合は `args` の `latest` を書き換えるか、`swallowkit configure-mcp --version <semver>` を実行します。
 
 例:
 
@@ -313,8 +313,7 @@ Azure マイグレーションタグとデプロイ履歴 を読み取り専用�
   "mcpServers": {
     "swallowkit": {
       "command": "pnpm",
-      "args": ["--package", "swallowkit@${SWALLOWKIT_MCP_VERSION}", "dlx", "swallowkit-mcp"],
-      "env": { "SWALLOWKIT_MCP_VERSION": "latest" },
+      "args": ["dlx", "--package", "swallowkit@latest", "swallowkit-mcp"],
       "cwd": "."
     }
   }
@@ -327,17 +326,21 @@ Azure マイグレーションタグとデプロイ履歴 を読み取り専用�
 - **GitHub Copilot CLI** も ワークスペースの `.mcp.json` に登録したサーバー を検出できます
 - **その他のエージェント / Codex 系実行環境** も、プロジェクト単位の設定をサポートしていれば同じ launcher を再利用でき、未対応なら machine CLI 代替処理を使います
 
-生成される instruction files（`AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`）は、MCP ツールが使えるときはそれを優先し、使えないときは `swallowkit machine ...` にフォールバックするよう案内します。MCP は選択したパッケージマネージャーを使い、npm プロジェクトに pnpm は不要です。npm 用 launcher は `npx --yes --package swallowkit@${SWALLOWKIT_MCP_VERSION} swallowkit-mcp` です。未キャッシュのバージョンにはネットワークが必要です。
+生成される instruction files（`AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`）は、MCP ツールが使えるときはそれを優先し、使えないときは `swallowkit machine ...` にフォールバックするよう案内します。MCP は選択したパッケージマネージャーを使い、npm プロジェクトに pnpm は不要です。npm 用 launcher は `npx --yes --package swallowkit@latest swallowkit-mcp` です。未キャッシュのバージョンにはネットワークが必要です。
 
 ### MCP のバージョン選択
 
 `latest` の参照は意図的な設計です。古いリリースで作成したプロジェクトでも、現在の安定版ツールを使えるようにしています。ただし、プレリリース版のプロジェクトは `latest` より新しいことがあるため、次の規則で版を選びます。
 
-- `init` は通常 `latest` を使います。init に使った SwallowKit が公開済みの `latest` より新しい場合（例：`latest` が `1.1.2` のときの `2.0.0-alpha.3`）だけ、`SWALLOWKIT_MCP_VERSION` をその版に固定します。
+- `init` は通常 `latest` を使います。init に使った SwallowKit が公開済みの `latest` より新しい場合（例：`latest` が `1.1.2` のときの `2.0.0-alpha.3`）だけ、`args` の版をその版に固定します。
 - `latest`（または版の指定なし）で起動した MCP は、自身とプロジェクトにインストールされた `swallowkit` を semver の優先順位で比較します。プロジェクトのほうが新しければ、プロジェクトの `swallowkit-mcp` に処理を委譲します。`latest` が追い付いた時点（例：`2.0.0` と `2.0.0-alpha.3`）で、再び `latest` を使います。
-- `latest` 以外を明示した `SWALLOWKIT_MCP_VERSION` は常に優先します。固定した版がプロジェクトより古い場合は `mcp-older-than-project`、公開済みの `latest` が固定版に追い付いた場合は `mcp-pin-outdated` の警告を出します。
+- `latest` 以外の版を明示した場合は、常にその版を優先します。固定した版がプロジェクトより古い場合は `mcp-older-than-project`、公開済みの `latest` が固定版に追い付いた場合は `mcp-pin-outdated` の警告を出します。
 - MCP の応答には必ず `metadata.swallowkitVersion` と `metadata.mcp`（`version`、`requestedVersion`、`projectVersion`、`selection`、`delegated`、`delegatedFrom`）が含まれます。版に関する警告は `metadata.warnings` に入り、対処方法を `nextActions` で示します。
-- `swallowkit configure-mcp [--version auto|latest|<semver>]` は `.mcp.json` の版だけを書き換えます。既定の `auto` は、プロジェクトのほうが新しい場合を除き `latest` を選びます。
+- `swallowkit configure-mcp [--version auto|latest|<semver>]` は `.mcp.json` の SwallowKit の版だけを書き換えます。ほかの MCP サーバーや設定は残ります。既定の `auto` は、プロジェクトのほうが新しい場合を除き `latest` を選びます。
+
+#### 接続できない旧形式の `.mcp.json` を移行する
+
+SwallowKit 2.2.0 以前は、`args` に `swallowkit@${SWALLOWKIT_MCP_VERSION}` と書き、同じサーバー定義の `env` で変数を設定していました。MCP クライアントは `args` の展開にこの `env` を使わないため、起動直後に接続が切れます。`verify project` は、この形式を `mcp-config-legacy-version` として警告します。この修正を含む版で `swallowkit configure-mcp` を実行し、MCP サーバーを再起動してください。
 
 委譲は、それを含む版が `latest` として公開されて初めて機能します。`2.0.0` が `latest` として公開されたため、安定版 2.x のプロジェクトでは最新の MCP を利用できます。`latest` より新しいプレリリース版は引き続きプロジェクト自身の版に固定されます。生成される AI 向け指示でも、MCP がプロジェクトより古い版を報告した場合は `swallowkit machine ...` を優先するよう案内しています。
 

@@ -65,9 +65,9 @@ export function configureUI(source: string, page: 'list' | 'detail' | 'form' | '
     source = source.replace(`onClick={() => router.push('${base}')}`, `onClick={() => router.push(${cancel})}`);
   }
   if (ui.classNames) {
-    source = source.replace(/alert\(`Error: \$\{err instanceof Error \? err.message : String\(err\)\}`\);/g,
+    source = source.replace(/alert\((?:`Error: \$\{err instanceof Error \? err.message : String\(err\)\}`|crudText\.text\('error', \{ message: err instanceof Error \? err\.message : String\(err\) \}\))\);/g,
       page === 'form' ? 'setErrors({ _form: err instanceof Error ? err.message : String(err) });' : 'setError(err instanceof Error ? err.message : String(err));');
-    if (page === 'form') source = source.replace('<form onSubmit={handleSubmit} className="space-y-6">', '<form onSubmit={handleSubmit} className="space-y-6">\n      {errors._form && <p role="alert" className="text-red-600">{errors._form}</p>}');
+    if (page === 'form') source = source.replace(/<form onSubmit=\{handleSubmit\} className="space-y-6"[^>]*>/, '$&\n      {errors._form && <p role="alert" className="text-red-600">{errors._form}</p>}');
     const slots: Record<string, string> = { h1: 'heading', h2: 'heading', h3: 'heading', table: 'table', thead: 'tableHead', tr: 'row', th: 'headerCell', td: 'cell', label: 'label', input: 'input', textarea: 'input', select: 'input', button: 'button', Link: 'link', form: 'form', div: 'panel', p: 'text', span: 'text', dt: 'label', dd: 'text', dl: 'panel' };
     const file = ts.createSourceFile('page.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     const changes: Array<{ start: number; end: number; text: string }> = [];

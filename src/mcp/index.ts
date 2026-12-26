@@ -8,6 +8,7 @@ import * as z from "zod/v4";
 import type { MachineErrorResponse, MachineNextAction, MachineOperationStatus, MachineResponse } from "../machine/contracts";
 import { getSwallowKitVersion } from "../version";
 import { detectFromProject, getCommands } from "../utils/package-manager";
+import { readMcpConfigVersion } from "../core/project/mcp-config";
 import { provisionNextActions } from "../core/operations/provision-operations";
 import {
   MCP_DELEGATED_FROM_ENV,
@@ -665,6 +666,7 @@ export async function runMcpServer(): Promise<void> {
     selfPackageRoot: path.resolve(__dirname, "..", ".."),
     env: process.env,
     project: resolveProjectSwallowKit(cwd),
+    configuredVersion: readMcpConfigVersion(cwd),
     execCommand,
   });
 

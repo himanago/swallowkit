@@ -67,6 +67,9 @@ export const authPolicy = { roles: ['admin'] };
 // Human-readable name for generated UI.
 export const displayName = 'Learner';
 
+// No standard CRUD (custom APIs only). The Cosmos container is still created.
+export const scaffold = false;
+
 // Bind the model to a configured external connector instead of Cosmos DB.
 export const connectorConfig = {
   connector: 'mysql',

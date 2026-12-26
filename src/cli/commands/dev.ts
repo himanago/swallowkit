@@ -55,6 +55,9 @@ interface FunctionsCoreToolsCommand {
 }
 
 const MINIMUM_CSHARP_CORE_TOOLS_VERSION = '4.6.0';
+/** The first Next.js compile without .next can take minutes on a slow machine. A dead process fails at once. */
+const FRONTEND_READINESS_TIMEOUT_MS = 300_000;
+const SWA_READINESS_TIMEOUT_MS = 60_000;
 const NPM_CORE_TOOLS_PACKAGE = 'azure-functions-core-tools@4';
 
 function normalizeParsedDevOptions(options: ParsedDevActionOptions): DevOptions {
@@ -126,15 +129,20 @@ export function buildFunctionsBaseUrl(host: string | undefined, functionsPort: s
   return `http://${host || 'localhost'}:${functionsPort}`;
 }
 
-export function buildSwaStartArgs(host: string | undefined, nextPort: string, swaPort: string, bffPort?: string): string[] {
+/**
+ * SWA CLI answers /api/* itself (404) unless it is told where the API runs. React has a separate
+ * managed Functions BFF; Next.js serves its BFF routes from the frontend server.
+ */
+export function buildSwaStartArgs(host: string | undefined, frontendPort: string, swaPort: string, bffPort = frontendPort): string[] {
   return [
     'start',
-    `http://${host || 'localhost'}:${nextPort}`,
+    `http://${host || 'localhost'}:${frontendPort}`,
     '--swa-config-location',
     '.',
     '--port',
     swaPort,
-    ...(bffPort ? ['--api-devserver-url', buildFunctionsBaseUrl(host, bffPort)] : []),
+    '--api-devserver-url',
+    buildFunctionsBaseUrl(host, bffPort),
   ];
 }
 
@@ -173,6 +181,66 @@ export async function waitForHttpServerReady(
   }
 
   return probeHttpServer(url);
+}
+
+export interface DevServerWaitOptions {
+  /** Name shown while waiting and in errors. */
+  label: string;
+  timeoutMs: number;
+  /** Fail as soon as this process exits instead of waiting for the timeout. */
+  process?: ChildProcess;
+  /** Extra explanation appended to progress messages. */
+  hint?: string;
+  intervalMs?: number;
+  probeTimeoutMs?: number;
+  progressIntervalMs?: number;
+}
+
+/** Wait for a dev server that may compile on its first request, reporting progress while it does. */
+export async function waitForDevServer(url: string, options: DevServerWaitOptions): Promise<void> {
+  const { label, timeoutMs, process: child, hint, intervalMs = 500, probeTimeoutMs = 10_000, progressIntervalMs = 10_000 } = options;
+  const startedAt = Date.now();
+  const elapsedSeconds = () => Math.round((Date.now() - startedAt) / 1000);
+  const exitError = (code: number | null, signal: NodeJS.Signals | null) =>
+    new Error(`${label} exited before it was ready (${signal ? `signal: ${signal}` : `exit code: ${code}`})`);
+  if (child && (child.exitCode !== null || child.signalCode !== null)) throw exitError(child.exitCode, child.signalCode);
+
+  let finished = false;
+  let onExit: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined;
+  const exited = new Promise<never>((_resolve, reject) => {
+    onExit = (code, signal) => reject(exitError(code, signal));
+    child?.once('exit', onExit);
+  });
+  const progress = setInterval(() => {
+    console.log(`⏳ Still waiting for ${label} at ${url} (${elapsedSeconds()}s elapsed)${hint ? ` — ${hint}` : ''}`);
+  }, progressIntervalMs);
+
+  const poll = async (): Promise<void> => {
+    while (!finished) {
+      const remainingMs = timeoutMs - (Date.now() - startedAt);
+      if (remainingMs <= 0) throw new Error(`${label} did not become ready at ${url} within ${Math.round(timeoutMs / 1000)}s`);
+      if (await probeHttpServer(url, Math.min(probeTimeoutMs, remainingMs))) return;
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  };
+
+  try {
+    await Promise.race([poll(), exited]);
+  } finally {
+    finished = true;
+    clearInterval(progress);
+    if (onExit) child?.removeListener('exit', onExit);
+  }
+}
+
+/**
+ * Core Tools collects `python --version` from stdout and stderr on two threads into one unsynchronized
+ * buffer (PythonHelpers.VerifyVersion), which occasionally fails with this message. Starting again works.
+ */
+const CORE_TOOLS_PYTHON_VERSION_RACE = 'Destination is too short';
+
+export function isCoreToolsPythonVersionRace(backendLanguage: BackendLanguage, outputLine: string): boolean {
+  return backendLanguage === 'python' && outputLine.includes(CORE_TOOLS_PYTHON_VERSION_RACE);
 }
 
 export function getPythonVirtualEnvPaths(functionsDir: string): {
@@ -359,7 +427,7 @@ async function captureCommandOutput(
   });
 }
 
-async function probeHttpServer(url: string): Promise<boolean> {
+async function probeHttpServer(url: string, timeoutMs = 1000): Promise<boolean> {
   return new Promise((resolve) => {
     const target = new URL(url);
     const requestFactory = target.protocol === 'https:' ? https.request : http.request;
@@ -377,7 +445,7 @@ async function probeHttpServer(url: string): Promise<boolean> {
         port: target.port,
         path: target.pathname || '/',
         method: 'GET',
-        timeout: 1000,
+        timeout: timeoutMs,
       },
       (response) => {
         response.resume();
@@ -973,70 +1041,87 @@ async function startDevEnvironment(options: DevOptions) {
 
       // Azure Functions を起動
       const functionsCommand = functionsCoreToolsCommand ?? buildFunctionsCoreToolsCommand(backendLanguage, installedCoreToolsVersion);
-      const funcProcess = spawn(functionsCommand.command, [...functionsCommand.argsPrefix, ...buildFunctionsStartArgs(functionsPort, backendLanguage)], {
-        cwd: functionsDir,
-        shell: true,
-        stdio: 'pipe', // Always pipe to capture output
-        env: functionsEnv
-      });
-      let pythonWorkerMissing = false;
-
-      // Functions の出力をそのまま表示（プレフィックス付き）
-      if (funcProcess.stdout) {
-        funcProcess.stdout.on('data', (data) => {
-          const output = data.toString();
-          // 各行にプレフィックスを付けて出力
-          const lines = output.split('\n').filter((line: string) => line.trim());
-          lines.forEach((line: string) => {
-            if (
-              backendLanguage === 'python' &&
-              (line.includes('WorkerConfig for runtime: python not found') || line.includes('DefaultWorkerPath:'))
-            ) {
-              pythonWorkerMissing = true;
-            }
-            console.log(`[Functions] ${line}`);
-          });
+      const startFunctions = (canRetry: boolean): void => {
+        const funcProcess = spawn(functionsCommand.command, [...functionsCommand.argsPrefix, ...buildFunctionsStartArgs(functionsPort, backendLanguage)], {
+          cwd: functionsDir,
+          shell: true,
+          stdio: 'pipe', // Always pipe to capture output
+          env: functionsEnv
         });
-      }
+        let pythonWorkerMissing = false;
+        let versionCheckRace = false;
 
-      if (funcProcess.stderr) {
-        funcProcess.stderr.on('data', (data) => {
-          const output = data.toString();
-          const lines = output.split('\n').filter((line: string) => line.trim());
-          lines.forEach((line: string) => {
-            if (
-              backendLanguage === 'python' &&
-              (line.includes('WorkerConfig for runtime: python not found') || line.includes('DefaultWorkerPath:'))
-            ) {
-              pythonWorkerMissing = true;
-            }
-            console.error(`[Functions Error] ${line}`);
+        // Functions の出力をそのまま表示（プレフィックス付き）
+        if (funcProcess.stdout) {
+          funcProcess.stdout.on('data', (data) => {
+            const output = data.toString();
+            // 各行にプレフィックスを付けて出力
+            const lines = output.split('\n').filter((line: string) => line.trim());
+            lines.forEach((line: string) => {
+              if (
+                backendLanguage === 'python' &&
+                (line.includes('WorkerConfig for runtime: python not found') || line.includes('DefaultWorkerPath:'))
+              ) {
+                pythonWorkerMissing = true;
+              }
+              versionCheckRace ||= isCoreToolsPythonVersionRace(backendLanguage, line);
+              console.log(`[Functions] ${line}`);
+            });
           });
-        });
-      }
-
-      processes.push(funcProcess);
-
-      funcProcess.on('error', (error) => {
-        console.error('⚠️  Azure Functions startup error:', error.message);
-        console.log('💡 Please ensure Azure Functions Core Tools is installed');
-        console.log(`   ${pmCmd.addGlobal} azure-functions-core-tools@4`);
-        stopDevProcesses(processes);
-        process.exit(1);
-      });
-
-      funcProcess.on('close', (code) => {
-        if (code !== 0) {
-          console.log(`\n⏹️  Azure Functions exited (exit code: ${code})`);
-          if (backendLanguage === 'python' && pythonWorkerMissing) {
-            console.log('💡 Your Azure Functions Core Tools installation is missing the Python worker for this OS/architecture.');
-            console.log('   Reinstall a matching Core Tools v4 package (Windows users should prefer the official x64/x86 MSI for their machine).');
-            console.log('   SwallowKit local Python dev uses functions/.venv and requirements.txt, but Core Tools still needs its own bundled Python worker.');
-          }
-          stopDevProcesses(processes);
-          process.exit(code || 1);
         }
-      });
+
+        if (funcProcess.stderr) {
+          funcProcess.stderr.on('data', (data) => {
+            const output = data.toString();
+            const lines = output.split('\n').filter((line: string) => line.trim());
+            lines.forEach((line: string) => {
+              if (
+                backendLanguage === 'python' &&
+                (line.includes('WorkerConfig for runtime: python not found') || line.includes('DefaultWorkerPath:'))
+              ) {
+                pythonWorkerMissing = true;
+              }
+              versionCheckRace ||= isCoreToolsPythonVersionRace(backendLanguage, line);
+              console.error(`[Functions Error] ${line}`);
+            });
+          });
+        }
+
+        processes.push(funcProcess);
+
+        funcProcess.on('error', (error) => {
+          console.error('⚠️  Azure Functions startup error:', error.message);
+          console.log('💡 Please ensure Azure Functions Core Tools is installed');
+          console.log(`   ${pmCmd.addGlobal} azure-functions-core-tools@4`);
+          stopDevProcesses(processes);
+          process.exit(1);
+        });
+
+        funcProcess.on('close', (code) => {
+          if (code !== 0) {
+            if (versionCheckRace && canRetry) {
+              console.log('⚠️  Azure Functions Core Tools failed while checking the Python version ("Destination is too short").');
+              console.log('   This is an intermittent Core Tools problem, not a problem in your project. Retrying once...');
+              processes.splice(processes.indexOf(funcProcess), 1);
+              startFunctions(false);
+              return;
+            }
+            console.log(`\n⏹️  Azure Functions exited (exit code: ${code})`);
+            if (versionCheckRace) {
+              console.log('💡 Azure Functions Core Tools failed twice while checking the Python version. Run the same command again;');
+              console.log('   if it keeps failing, update Azure Functions Core Tools.');
+            }
+            if (backendLanguage === 'python' && pythonWorkerMissing) {
+              console.log('💡 Your Azure Functions Core Tools installation is missing the Python worker for this OS/architecture.');
+              console.log('   Reinstall a matching Core Tools v4 package (Windows users should prefer the official x64/x86 MSI for their machine).');
+              console.log('   SwallowKit local Python dev uses functions/.venv and requirements.txt, but Core Tools still needs its own bundled Python worker.');
+            }
+            stopDevProcesses(processes);
+            process.exit(code || 1);
+          }
+        });
+      };
+      startFunctions(true);
 
       console.log(`⏳ Waiting for Azure Functions to accept requests at ${functionsBaseUrl}...`);
       functionsReadinessPromise = waitForHttpServerReady(
@@ -1059,7 +1144,7 @@ async function startDevEnvironment(options: DevOptions) {
 
     if (options.mockConnectors) {
       const allModels = await loadProjectModels();
-      const connectorModels = allModels.filter((m) => m.connectorConfig);
+      const connectorModels = allModels.filter((m) => m.connectorConfig && m.scaffold !== false);
 
       // Resolve auth config — auth functions use RDB connectors, mocked alongside other models
       let mockAuthConfig: { jwtSecret: string; tokenExpiry?: string; customJwt?: { userTable: string; loginIdColumn: string; passwordHashColumn: string; rolesColumn: string }; defaultPolicy?: "authenticated" | "anonymous" } | undefined;
@@ -1191,8 +1276,11 @@ async function startDevEnvironment(options: DevOptions) {
       process.exit(1);
     });
 
+    let frontendReady = !useSwaEmulator;
     nextProcess.on('close', (code) => {
-      if (code !== 0) {
+      if (!frontendReady) {
+        console.error(`❌ ${frontendLabel} exited before it was ready (exit code: ${code})`);
+      } else if (code !== 0) {
         console.log(`\n⏹️  ${frontendLabel} exited (exit code: ${code})`);
       }
       // Exit all owned processes when the frontend exits.
@@ -1200,7 +1288,7 @@ async function startDevEnvironment(options: DevOptions) {
         mockServer.stop().catch(() => {});
       }
       stopDevProcesses(processes);
-      process.exit(code || 0);
+      process.exit(code || (frontendReady ? 0 : 1));
     });
 
     if (functionsReadinessPromise) {
@@ -1217,13 +1305,16 @@ async function startDevEnvironment(options: DevOptions) {
     if (useSwaEmulator && swaCommand) {
       const nextUrl = `http://${options.host || 'localhost'}:${port}`;
       console.log(`⏳ Waiting for ${frontendLabel} before starting the SWA emulator at ${nextUrl}...`);
-      const nextReady = await waitForHttpServerReady(nextUrl);
-      if (!nextReady) {
-        throw new Error(`${frontendLabel} did not become ready at ${nextUrl}`);
-      }
+      await waitForDevServer(nextUrl, {
+        label: frontendLabel,
+        timeoutMs: FRONTEND_READINESS_TIMEOUT_MS,
+        process: nextProcess,
+        hint: 'the first compile can take a few minutes',
+      });
+      frontendReady = true;
 
       console.log(`🔐 Starting SWA routing/authentication emulator (port: ${swaPort})...`);
-      const swaProcess = spawn(swaCommand, buildSwaStartArgs(options.host, port, swaPort, react ? bffPort : undefined), {
+      const swaProcess = spawn(swaCommand, buildSwaStartArgs(options.host, port, swaPort, react ? bffPort : port), {
         cwd: process.cwd(),
         shell: true,
         stdio: 'inherit',
@@ -1235,10 +1326,12 @@ async function startDevEnvironment(options: DevOptions) {
       });
 
       const swaUrl = `http://${options.host || 'localhost'}:${swaPort}`;
-      swaReady = await waitForHttpServerReady(swaUrl);
-      if (!swaReady) {
-        throw new Error(`SWA routing/authentication emulator did not become ready at ${swaUrl}`);
-      }
+      await waitForDevServer(swaUrl, {
+        label: 'SWA routing/authentication emulator',
+        timeoutMs: SWA_READINESS_TIMEOUT_MS,
+        process: swaProcess,
+      });
+      swaReady = true;
     }
 
     console.log('');

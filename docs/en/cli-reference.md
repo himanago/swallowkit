@@ -276,7 +276,7 @@ The `init` command automatically generates instruction files for multiple AI cod
 |------|-------------|-------------|
 | `AGENTS.md` | OpenAI Codex / generic agents | Full architecture spec, conventions, naming rules, CLI commands, autonomous-loop procedures |
 | `CLAUDE.md` | Claude Code | Adapter to the canonical `AGENTS.md` contract |
-| `.mcp.json` | Claude Code / project MCP runtimes | Launcher resolving `swallowkit-mcp` on each start; `SWALLOWKIT_MCP_VERSION` can pin it |
+| `.mcp.json` | Claude Code / project MCP runtimes | Launcher resolving `swallowkit-mcp` on each start; the version in `args` can pin it |
 | `.github/copilot-instructions.md` | GitHub Copilot | Summary of key rules (auto-loaded by Copilot) |
 | `.github/instructions/shared-models.instructions.md` | GitHub Copilot | Layer-specific rules for `shared/models/**` |
 | `.github/instructions/bff-routes.instructions.md` | GitHub Copilot | Layer-specific rules for `app/api/**` (Next.js) or `bff/**` (React) |
@@ -967,7 +967,7 @@ migrations are blocked; never edit a migration that may have been deployed.
 
 ## swallowkit configure-mcp
 
-Re-select the SwallowKit version launched by `.mcp.json`. Only `SWALLOWKIT_MCP_VERSION` is changed.
+Re-select the SwallowKit version launched by `.mcp.json`. Only the SwallowKit version in `args` is changed; other servers and settings are preserved. The old `${SWALLOWKIT_MCP_VERSION}` form is migrated.
 
 ```bash
 npx swallowkit configure-mcp                 # auto: latest unless the project is newer

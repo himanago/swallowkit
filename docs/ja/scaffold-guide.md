@@ -1084,3 +1084,59 @@ plan は新規パス、旧 UI の削除、警告、衝突、`requiresApproval` �
 React も同じ設定を使い、`src/pages/` に配置したルートを自動検出します。既存の owner シェルを共有する場合は、利用側の React Router で `<Outlet />` を持つレイアウトの下に生成ルートを組み込み、二重の自動登録を避けてください。Next.js の layout ファイルは React には適用されません。この表示設定による開発ポート、インフラ、CI/CD、コネクタ、init の既定値の変更はありません。
 
 リポジトリの `examples/crud-ui-integration` に owner レイアウト、CSS、モデル、全設定、4画面の受け入れ手順を用意しています。正確な設定形式と移行コマンドは `swallowkit machine inspect capabilities` でも取得できます。
+
+## 生成した CRUD 画面の文言を差し替える
+
+`lib/crud-messages.ts` を作ると、生成画面の文言を差し替えられます。このファイルは利用側が所有し、scaffold は書き換えません。ファイルがなければ、生成画面はこれまでと変わりません。
+
+```ts
+// lib/crud-messages.ts
+import type { Article } from '@my-app/shared';
+import { defineCrudMessages } from './crud-messages-runtime';
+
+export const crudMessages = defineCrudMessages<{ Article: Article }>({
+  common: {
+    createNew: '新規作成',
+    delete: '削除',
+    empty: '{name}はまだありません。',
+    confirmDelete: 'この項目を削除しますか？',
+    error: 'エラー: {message}',
+  },
+  models: {
+    Article: {
+      name: '記事',
+      fields: {
+        sourceUrls: { label: '参照元 URL', description: '根拠にしたページ', placeholder: 'https://example.com' },
+        status: { label: '状態', options: { draft: '下書き', published: '公開' } },
+      },
+    },
+  },
+});
+```
+
+作成後、モデルごとに `plan scaffold` と `apply scaffold` を実行します。上の import が解決できるのは、最初の apply で `lib/crud-messages-runtime.ts`（型、既定の文言、参照処理）が生成された後です。以降は、文言を変えても再生成は不要です。
+
+- **優先順位**: モデルの文言、`common`、組み込みの文言の順に使います。`{name}` はモデルの `name`、`error` の `{message}` はエラーの内容です。
+- **項目**: `label`（表示名）、`description`（説明）、`placeholder`（入力例）、`invalid`（その項目の検証エラーをすべて置き換える文言）、`options`（enum の表示名）を指定できます。保存する値は変わりません。項目名と enum の値は、共有する Zod の型で検査されます。
+- **操作と状態**: ボタン、見出し、空の状態、読み込み中、削除の確認、エラーを差し替えられます。すべてのキーは `CrudTextKey` 型で確認できます。`aria-label` にも同じ文言を使います。
+- **足りない文言**: `plan scaffold` が `ui-messages-missing` として一覧にします。対象は画面の文言、項目の表示名、enum の表示名です。`description`、`placeholder`、`invalid` は任意なので含みません。import や関数呼び出しで組み立てた部分は読み取れないため、報告しません。
+- **対象外**: BFF や Functions が返すエラーの内容は、そのまま `error` の中に表示します。
+
+辞書を削除したときは、使っていたモデルすべてで scaffold を再実行してください。
+
+## 標準 CRUD を作らないモデル
+
+独自の API だけで使うモデルには、`scaffold = false` を宣言します。
+
+```ts
+export const scaffold = false;
+```
+
+- `verify project` は、このモデルについて `missing-bff-route` と `missing-functions-artifact` を出しません。`inspect routes` にも載りません。
+- Cosmos DB のコンテナーと migration は、これまでどおり必要で、同じように作られます。手書きのモデルでは `swallowkit migrations add-model <model>` を使います。
+- このモデルに scaffold を実行すると、`model-scaffold-disabled` で止まり、何も書き込みません。
+- `dev --mock-connectors` は、このモデルの経路をモックしません。
+- 以前に生成したファイルは削除されません。不要なら手動で削除してください。台帳にあるファイルが消えている場合は、引き続き `inspect drift` が報告します。
+- ほかのモデルから参照されている場合は、`plan scaffold` が `reference-model-without-crud` を警告します。生成画面が `/api/<model>` から選択肢を読み込むためです。
+
+宣言を加えた後、`verify project` が `manifest-out-of-date` を出すことがあります。表示されたコマンドでプロジェクト情報を更新してください。

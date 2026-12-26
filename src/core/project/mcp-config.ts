@@ -23,7 +23,7 @@ export interface McpPinDecision {
 }
 
 /**
- * Decide the SWALLOWKIT_MCP_VERSION value for a project that uses `projectVersion`.
+ * Decide the MCP launcher version for a project that uses `projectVersion`.
  * Uses `latest` unless the project version is newer than the published `latest`.
  * When the registry could not be reached, prereleases are pinned conservatively.
  */
@@ -56,19 +56,61 @@ export function lookupPublishedLatestVersion(packageName: string, timeoutMs = 15
   return parseSemver(version) ? version : null;
 }
 
-export function readMcpConfigVersion(projectDir: string): string | null {
+interface McpPackageSpec {
+  index: number;
+  /** Text before the package name, e.g. `--package=`. */
+  prefix: string;
+  /** Text after `swallowkit@`, or null when the argument has no version. */
+  version: string | null;
+}
+
+/** Find the launcher argument naming the swallowkit package (`swallowkit-mcp` is the bin, not the package). */
+function findMcpPackageSpec(args: unknown): McpPackageSpec | null {
+  if (!Array.isArray(args)) return null;
+  for (const [index, arg] of args.entries()) {
+    const match = typeof arg === "string" ? arg.match(/^(--package=)?swallowkit(?:@(.*))?$/) : null;
+    if (match) return { index, prefix: match[1] ?? "", version: match[2] || null };
+  }
+  return null;
+}
+
+function isEnvironmentReference(version: string | null): boolean {
+  return Boolean(version?.includes("${"));
+}
+
+function readMcpServer(projectDir: string): { args?: unknown; env?: Record<string, unknown> } | null {
   const configPath = path.join(projectDir, MCP_CONFIG_PATH);
   if (!fs.existsSync(configPath)) return null;
   try {
-    const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-    const value = config?.mcpServers?.swallowkit?.env?.[MCP_VERSION_ENV];
-    return typeof value === "string" ? value : null;
+    const server = JSON.parse(fs.readFileSync(configPath, "utf8"))?.mcpServers?.swallowkit;
+    return server && typeof server === "object" ? server : null;
   } catch {
     return null;
   }
 }
 
-/** Update only the SwallowKit MCP version in .mcp.json, preserving all other content. */
+/**
+ * SwallowKit 2.2.0 and earlier wrote `swallowkit@${SWALLOWKIT_MCP_VERSION}` and set the variable in the
+ * same server's `env`. Clients expand `args` from their own environment, not from that `env`, so the
+ * package manager receives an unresolved version and the server never starts.
+ */
+export function usesLegacyMcpVersion(projectDir: string): boolean {
+  return isEnvironmentReference(findMcpPackageSpec(readMcpServer(projectDir)?.args)?.version ?? null);
+}
+
+/** The version `.mcp.json` asks for: the one in `args`, or the `env` value of a legacy configuration. */
+export function readMcpConfigVersion(projectDir: string): string | null {
+  const server = readMcpServer(projectDir);
+  const version = findMcpPackageSpec(server?.args)?.version ?? null;
+  if (version && !isEnvironmentReference(version)) return version;
+  const legacy = server?.env?.[MCP_VERSION_ENV];
+  return typeof legacy === "string" ? legacy : null;
+}
+
+/**
+ * Write the SwallowKit MCP version into the launcher `args`, preserving all other content.
+ * Legacy configurations are migrated: the version variable is removed from `env`.
+ */
 export function writeMcpConfigVersion(projectDir: string, version: string): void {
   const configPath = path.join(projectDir, MCP_CONFIG_PATH);
   if (!fs.existsSync(configPath)) {
@@ -79,6 +121,17 @@ export function writeMcpConfigVersion(projectDir: string, version: string): void
   if (!server || typeof server !== "object") {
     throw new Error(`${MCP_CONFIG_PATH} does not define mcpServers.swallowkit.`);
   }
-  server.env = { ...(server.env ?? {}), [MCP_VERSION_ENV]: version };
+  const spec = findMcpPackageSpec(server.args);
+  if (!spec) {
+    throw new Error(
+      `${MCP_CONFIG_PATH} mcpServers.swallowkit.args does not name the swallowkit package, so there is no version to update. ` +
+        `Expected an argument such as "swallowkit@${MCP_LATEST}".`
+    );
+  }
+  server.args[spec.index] = `${spec.prefix}swallowkit@${version}`;
+  if (server.env && typeof server.env === "object") {
+    delete server.env[MCP_VERSION_ENV];
+    if (Object.keys(server.env).length === 0) delete server.env;
+  }
   fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
 }

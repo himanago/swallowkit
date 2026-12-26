@@ -5,6 +5,7 @@
 
 import { getModelApiRoute, FieldInfo, ModelInfo, toCamelCase, toKebabCase } from "./model-parser";
 import { ModelAuthPolicy } from "../../types";
+import { CrudPageText } from "./ui-messages";
 
 /** auth が有効かつ authPolicy が存在する場合に渡されるオプション */
 export interface UIAuthOptions {
@@ -54,7 +55,7 @@ export default function ${model.name}Layout({
 /**
  * 一覧画面を生成
  */
-export function generateListPage(model: ModelInfo, sharedPackageName: string, authOptions?: UIAuthOptions): string {
+export function generateListPage(model: ModelInfo, sharedPackageName: string, authOptions?: UIAuthOptions, text = new CrudPageText(model)): string {
   const modelName = model.name;
   const modelCamel = getModelApiRoute(modelName);
   const modelKebab = toKebabCase(modelName);
@@ -111,7 +112,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { z } from 'zod/v4';
 ${schemaImportLine}
-${hasAuth ? `import { useAuth } from '${authContextImport}';` : ''}
+${hasAuth ? `import { useAuth } from '${authContextImport}';` : ''}${text.header()}
 
 type ${modelName} = z.infer<typeof ${localSchemaName}>;
 
@@ -127,7 +128,7 @@ ${hasWriteRoles ? `  const { hasAnyRole } = useAuth();
   useEffect(() => {
     fetch('/api/${modelCamel}')
       .then((res) => {
-        if (!res.ok) throw new Error('Failed to fetch ${modelCamel}s');
+        if (!res.ok) throw new Error(${text.js('fetchListFailed')});
         return res.json();
       })
       .then((data) => {
@@ -143,25 +144,25 @@ ${hasForeignKeys ? foreignKeyFetches : ''}
   }, []);
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this item?')) return;
+    if (!confirm(${text.js('confirmDelete')})) return;
 
     try {
       const res = await fetch(\`/api/${modelCamel}/\${id}\`, {
         method: 'DELETE',
       });
 
-      if (!res.ok) throw new Error('Failed to delete ${modelCamel}');
+      if (!res.ok) throw new Error(${text.js('deleteFailed')});
 
       set${modelName}s(${modelCamel}s.filter((item) => item.id !== id));
     } catch (err) {
-      alert(\`Error: \${err instanceof Error ? err.message : String(err)}\`);
+      alert(${text.caughtError()});
     }
   };
 
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="text-lg text-gray-900 dark:text-gray-100">Loading...</div>
+        <div className="text-lg text-gray-900 dark:text-gray-100">${text.jsx('loading')}</div>
       </div>
     );
   }
@@ -169,7 +170,7 @@ ${hasForeignKeys ? foreignKeyFetches : ''}
   if (error) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="text-red-600 dark:text-red-400">Error: {error}</div>
+        <div className="text-red-600 dark:text-red-400">${text.errorJsx('error')}</div>
       </div>
     );
   }
@@ -181,33 +182,33 @@ ${hasForeignKeys ? foreignKeyFetches : ''}
           href="/"
           className="text-blue-600 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 text-sm"
         >
-          ← Home
+          ← ${text.jsx('home')}
         </Link>
       </div>
       <div className="flex justify-between items-center mb-6">
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">${modelName}</h1>
+        <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">${text.jsx('listTitle')}</h1>
 ${hasAuth ? `        {canWrite && (
           <Link
             href="/${modelKebab}/new"
-            className="bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 text-white px-4 py-2 rounded"
+            className="bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 text-white px-4 py-2 rounded"${text.aria('createNew')}
           >
-            Create New
+            ${text.jsx('createNew')}
           </Link>
         )}` : `        <Link
           href="/${modelKebab}/new"
-          className="bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 text-white px-4 py-2 rounded"
+          className="bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 text-white px-4 py-2 rounded"${text.aria('createNew')}
         >
-          Create New
+          ${text.jsx('createNew')}
         </Link>`}
       </div>
 
       {${modelCamel}s.length === 0 ? (
         <div className="text-center py-12 text-gray-500 dark:text-gray-400">
-          No ${modelCamel}s found. Create your first one!
+          ${text.jsx('empty')}
         </div>
       ) : (
         <div className="bg-white dark:bg-gray-800 shadow-md rounded-lg overflow-hidden">
-          <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
+          <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700"${text.aria('listTitle')}>
             <thead className="bg-gray-50 dark:bg-gray-900">
               <tr>
 ${displayFields.map(f => {
@@ -215,11 +216,11 @@ ${displayFields.map(f => {
     ? f.nestedModelName
     : (f.isForeignKey && f.referencedModel ? f.referencedModel : f.name);
   return `                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                  ${headerLabel}
+                  ${text.label(f, headerLabel)}
                 </th>`;
 }).join('\n')}
                 <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                  Actions
+                  ${text.jsx('actions')}
                 </th>
               </tr>
             </thead>
@@ -255,43 +256,43 @@ ${displayFields.map(f => {
                   </td>`;
   } else {
     return `                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-gray-100">
-                    {String(item.${f.name})}
+                    ${text.value(f, `item.${f.name}`)}
                   </td>`;
   }
 }).join('\n')}
                   <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                     <Link
                       href={\`/${modelKebab}/\${item.id}\`}
-                      className="text-blue-600 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 mr-4"
+                      className="text-blue-600 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 mr-4"${text.aria('view')}
                     >
-                      View
+                      ${text.jsx('view')}
                     </Link>
 ${hasAuth ? `                    {canWrite && (
                       <>
                         <Link
                           href={\`/${modelKebab}/\${item.id}/edit\`}
-                          className="text-green-600 dark:text-green-400 hover:text-green-900 dark:hover:text-green-300 mr-4"
+                          className="text-green-600 dark:text-green-400 hover:text-green-900 dark:hover:text-green-300 mr-4"${text.aria('edit')}
                         >
-                          Edit
+                          ${text.jsx('edit')}
                         </Link>
                         <button
                           onClick={() => handleDelete(item.id)}
-                          className="text-red-600 dark:text-red-400 hover:text-red-900 dark:hover:text-red-300"
+                          className="text-red-600 dark:text-red-400 hover:text-red-900 dark:hover:text-red-300"${text.aria('delete')}
                         >
-                          Delete
+                          ${text.jsx('delete')}
                         </button>
                       </>
                     )}` : `                    <Link
                       href={\`/${modelKebab}/\${item.id}/edit\`}
-                      className="text-green-600 dark:text-green-400 hover:text-green-900 dark:hover:text-green-300 mr-4"
+                      className="text-green-600 dark:text-green-400 hover:text-green-900 dark:hover:text-green-300 mr-4"${text.aria('edit')}
                     >
-                      Edit
+                      ${text.jsx('edit')}
                     </Link>
                     <button
                       onClick={() => handleDelete(item.id)}
-                      className="text-red-600 dark:text-red-400 hover:text-red-900 dark:hover:text-red-300"
+                      className="text-red-600 dark:text-red-400 hover:text-red-900 dark:hover:text-red-300"${text.aria('delete')}
                     >
-                      Delete
+                      ${text.jsx('delete')}
                     </button>`}
                   </td>
                 </tr>
@@ -309,7 +310,7 @@ ${hasAuth ? `                    {canWrite && (
 /**
  * 詳細画面を生成
  */
-export function generateDetailPage(model: ModelInfo, sharedPackageName: string, authOptions?: UIAuthOptions): string {
+export function generateDetailPage(model: ModelInfo, sharedPackageName: string, authOptions?: UIAuthOptions, text = new CrudPageText(model)): string {
   const modelName = model.name;
   const modelCamel = getModelApiRoute(modelName);
   const modelKebab = toKebabCase(modelName);
@@ -361,7 +362,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { z } from 'zod/v4';
 ${schemaImportLine}
-${hasAuth ? `import { useAuth } from '${authContextImport}';` : ''}
+${hasAuth ? `import { useAuth } from '${authContextImport}';` : ''}${text.header()}
 
 type ${modelName} = z.infer<typeof ${localSchemaName}>;
 
@@ -382,7 +383,7 @@ ${hasWriteRoles ? `  const { hasAnyRole } = useAuth();
 
     fetch(\`/api/${modelCamel}/\${id}\`)
       .then((res) => {
-        if (!res.ok) throw new Error('Failed to fetch ${modelCamel}');
+        if (!res.ok) throw new Error(${text.js('fetchFailed')});
         return res.json();
       })
       .then((data) => {
@@ -398,25 +399,25 @@ ${hasForeignKeys ? foreignKeyFetches : ''}
   }, [params]);
 
   const handleDelete = async () => {
-    if (!confirm('Are you sure you want to delete this item?')) return;
+    if (!confirm(${text.js('confirmDelete')})) return;
 
     try {
       const res = await fetch(\`/api/${modelCamel}/\${params?.id}\`, {
         method: 'DELETE',
       });
 
-      if (!res.ok) throw new Error('Failed to delete ${modelCamel}');
+      if (!res.ok) throw new Error(${text.js('deleteFailed')});
 
       router.push('/${modelKebab}');
     } catch (err) {
-      alert(\`Error: \${err instanceof Error ? err.message : String(err)}\`);
+      alert(${text.caughtError()});
     }
   };
 
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="text-lg text-gray-900 dark:text-gray-100">Loading...</div>
+        <div className="text-lg text-gray-900 dark:text-gray-100">${text.jsx('loading')}</div>
       </div>
     );
   }
@@ -424,7 +425,7 @@ ${hasForeignKeys ? foreignKeyFetches : ''}
   if (error || !${modelCamel}) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="text-red-600 dark:text-red-400">Error: {error || '${modelName} not found'}</div>
+        <div className="text-red-600 dark:text-red-400">${text.errorJsx(`error || ${text.js('notFound')}`)}</div>
       </div>
     );
   }
@@ -433,34 +434,34 @@ ${hasForeignKeys ? foreignKeyFetches : ''}
     <div className="container mx-auto px-4 py-8">
       <div className="max-w-2xl mx-auto">
         <div className="flex justify-between items-center mb-6">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">${modelName} Details</h1>
+          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">${text.jsx('detailTitle')}</h1>
 ${hasAuth ? `          {canWrite && (
             <div className="space-x-2">
               <Link
                 href={\`/${modelKebab}/\${${modelCamel}.id}/edit\`}
-                className="inline-flex items-center bg-green-600 hover:bg-green-700 dark:bg-green-500 dark:hover:bg-green-600 text-white px-4 py-2 rounded"
+                className="inline-flex items-center bg-green-600 hover:bg-green-700 dark:bg-green-500 dark:hover:bg-green-600 text-white px-4 py-2 rounded"${text.aria('edit')}
               >
-                Edit
+                ${text.jsx('edit')}
               </Link>
               <button
                 onClick={handleDelete}
-                className="inline-flex items-center bg-red-600 hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600 text-white px-4 py-2 rounded"
+                className="inline-flex items-center bg-red-600 hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600 text-white px-4 py-2 rounded"${text.aria('delete')}
               >
-                Delete
+                ${text.jsx('delete')}
               </button>
             </div>
           )}` : `          <div className="space-x-2">
             <Link
               href={\`/${modelKebab}/\${${modelCamel}.id}/edit\`}
-              className="inline-flex items-center bg-green-600 hover:bg-green-700 dark:bg-green-500 dark:hover:bg-green-600 text-white px-4 py-2 rounded"
+              className="inline-flex items-center bg-green-600 hover:bg-green-700 dark:bg-green-500 dark:hover:bg-green-600 text-white px-4 py-2 rounded"${text.aria('edit')}
             >
-              Edit
+              ${text.jsx('edit')}
             </Link>
             <button
               onClick={handleDelete}
-              className="inline-flex items-center bg-red-600 hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600 text-white px-4 py-2 rounded"
+              className="inline-flex items-center bg-red-600 hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600 text-white px-4 py-2 rounded"${text.aria('delete')}
             >
-              Delete
+              ${text.jsx('delete')}
             </button>
           </div>`}
         </div>
@@ -473,12 +474,12 @@ ${model.fields.map(f => {
     const label = f.nestedModelName;
     if (f.isArray) {
       return `            <div>
-              <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">${label}</dt>
+              <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">${text.label(f, label)}</dt>
               <dd className="mt-1 text-sm text-gray-900 dark:text-gray-100">{Array.isArray(${modelCamel}.${f.name}) ? ${modelCamel}.${f.name}.map((ref: unknown) => (ref as { ${displayField}?: string } | null)?.${displayField} || '-').join(', ') : '-'}</dd>
             </div>`;
     } else {
       return `            <div>
-              <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">${label}</dt>
+              <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">${text.label(f, label)}</dt>
               <dd className="mt-1 text-sm text-gray-900 dark:text-gray-100">{${modelCamel}.${f.name}?.${displayField} || '-'}</dd>
             </div>`;
     }
@@ -487,23 +488,23 @@ ${model.fields.map(f => {
     const refModelCamel = getModelApiRoute(refModel);
     if (f.isOptional || f.isNullable) {
       return `            <div>
-              <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">${refModel}</dt>
+              <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">${text.label(f, refModel)}</dt>
               <dd className="mt-1 text-sm text-gray-900 dark:text-gray-100">{${modelCamel}.${f.name} ? ${refModelCamel}Map[${modelCamel}.${f.name}] || ${modelCamel}.${f.name} : '-'}</dd>
             </div>`;
     }
     return `            <div>
-              <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">${refModel}</dt>
+              <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">${text.label(f, refModel)}</dt>
               <dd className="mt-1 text-sm text-gray-900 dark:text-gray-100">{${refModelCamel}Map[${modelCamel}.${f.name}] || ${modelCamel}.${f.name}}</dd>
             </div>`;
   } else if (isJsonField(f)) {
     return `            <div>
-              <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">${f.name}</dt>
+              <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">${text.label(f, f.name)}</dt>
               <dd className="mt-1 text-sm text-gray-900 dark:text-gray-100"><pre className="whitespace-pre-wrap">{${modelCamel}.${f.name} === undefined ? '-' : JSON.stringify(${modelCamel}.${f.name}, null, 2)}</pre></dd>
             </div>`;
   } else {
     return `            <div>
-              <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">${f.name}</dt>
-              <dd className="mt-1 text-sm text-gray-900 dark:text-gray-100">{String(${modelCamel}.${f.name})}</dd>
+              <dt className="text-sm font-medium text-gray-500 dark:text-gray-400">${text.label(f, f.name)}</dt>
+              <dd className="mt-1 text-sm text-gray-900 dark:text-gray-100">${text.value(f, `${modelCamel}.${f.name}`)}</dd>
             </div>`;
   }
 }).join('\n')}
@@ -515,7 +516,7 @@ ${model.fields.map(f => {
             href="/${modelKebab}"
             className="text-blue-600 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300"
           >
-            &larr; Back to list
+            &larr; ${text.jsx('backToList')}
           </Link>
         </div>
       </div>
@@ -528,7 +529,7 @@ ${model.fields.map(f => {
 /**
  * フォームコンポーネントを生成
  */
-export function generateFormComponent(model: ModelInfo, sharedPackageName: string): string {
+export function generateFormComponent(model: ModelInfo, sharedPackageName: string, text = new CrudPageText(model)): string {
   const modelName = model.name;
   const modelCamel = getModelApiRoute(modelName);
   const schemaName = model.schemaName;
@@ -583,7 +584,7 @@ export function generateFormComponent(model: ModelInfo, sharedPackageName: strin
 import { useState, FormEvent${needsUseEffect ? ', useEffect' : ''} } from 'react';
 import { useRouter } from 'next/navigation';
 import { z } from 'zod/v4';
-${schemaImportLine}
+${schemaImportLine}${text.header()}
 
 // Input schema: SwallowKit-managed fields (id, createdAt, updatedAt) are optional
 // These fields are ignored by the backend and auto-managed
@@ -667,7 +668,7 @@ ${formFields.filter(isJsonField).map(f => `      if (submitData.${f.name} === ''
         try {
           submitData.${f.name} = JSON.parse(submitData.${f.name});
         } catch {
-          setErrors({ ${f.name}: 'Invalid JSON' });
+          setErrors({ ${f.name}: ${text.invalid(`'${f.name}'`, text.js('invalidJson'))} });
           setLoading(false);
           return;
         }
@@ -728,7 +729,7 @@ ${nestedSchemaFields.map(f => {
 
       if (!res.ok) {
         const errorData = await res.json();
-        throw new Error(errorData.error || 'Failed to save ${modelCamel}');
+        throw new Error(errorData.error || ${text.js('saveFailed')});
       }
 
       router.push('/${toKebabCase(modelName)}');
@@ -738,18 +739,18 @@ ${nestedSchemaFields.map(f => {
         const fieldErrors: Record<string, string> = {};
         err.issues.forEach((issue) => {
           const field = String(issue.path[0]);
-          fieldErrors[field] = issue.message;
+          fieldErrors[field] = ${text.invalid('field', 'issue.message')};
         });
         setErrors(fieldErrors);
       } else {
-        alert(\`Error: \${err instanceof Error ? err.message : String(err)}\`);
+        alert(${text.caughtError()});
       }
       setLoading(false);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} className="space-y-6"${text.formAria()}>
 ${formFields.map(f => {
   // ネストスキーマの場合はセレクトボックス（単一）またはマルチセレクト（配列）
   if (f.isNestedSchema && f.nestedModelName) {
@@ -760,11 +761,11 @@ ${formFields.map(f => {
       // 配列参照: マルチセレクト
       return `      <div>
         <label htmlFor="${f.name}" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-          ${label}${!f.isOptional ? ' *' : ''} <span className="text-xs text-gray-500">(複数選択可)</span>
+          ${text.label(f, label)}${!f.isOptional ? ' *' : ''} <span className="text-xs text-gray-500">${text.jsx('multipleHint')}</span>
         </label>
         <select
           id="${f.name}"
-          name="${f.name}"
+          name="${f.name}"${text.controlAttributes(f)}
           multiple
           value={formData.${f.name}Ids}
           onChange={(e) => {
@@ -778,7 +779,7 @@ className="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-
             <option key={option.id} value={option.id}>{option.name}</option>
           ))}
         </select>
-        {errors.${f.name} && (
+${text.description(f)}        {errors.${f.name} && (
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.${f.name}}</p>
         )}
       </div>`;
@@ -786,22 +787,22 @@ className="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-
       // 単一オブジェクト参照: セレクトボックス
       return `      <div>
         <label htmlFor="${f.name}" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-          ${label}${!f.isOptional ? ' *' : ''}
+          ${text.label(f, label)}${!f.isOptional ? ' *' : ''}
         </label>
         <select
           id="${f.name}"
-          name="${f.name}"
+          name="${f.name}"${text.controlAttributes(f)}
           value={formData.${f.name}Id}
           onChange={(e) => setFormData({ ...formData, ${f.name}Id: e.target.value })}
           className="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 shadow-sm px-3 py-2 focus:border-blue-500 focus:ring-blue-500 dark:focus:border-blue-400 dark:focus:ring-blue-400"
           ${!f.isOptional ? 'required' : ''}
         >
-          <option value="">選択してください</option>
+          <option value="">${text.selectPlaceholder(f)}</option>
           {${optionsVar}.map((option) => (
             <option key={option.id} value={option.id}>{option.name}</option>
           ))}
         </select>
-        {errors.${f.name} && (
+${text.description(f)}        {errors.${f.name} && (
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.${f.name}}</p>
         )}
       </div>`;
@@ -813,22 +814,22 @@ className="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-
     const optionsVar = `${toCamelCase(f.referencedModel)}Options`;
     return `      <div>
         <label htmlFor="${f.name}" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-          ${f.referencedModel}${!f.isOptional ? ' *' : ''}
+          ${text.label(f, f.referencedModel)}${!f.isOptional ? ' *' : ''}
         </label>
         <select
           id="${f.name}"
-          name="${f.name}"
+          name="${f.name}"${text.controlAttributes(f)}
           value={formData.${f.name}}
           onChange={(e) => setFormData({ ...formData, ${f.name}: e.target.value })}
           className="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 shadow-sm px-3 py-2 focus:border-blue-500 focus:ring-blue-500 dark:focus:border-blue-400 dark:focus:ring-blue-400"
           ${!f.isOptional ? 'required' : ''}
         >
-          <option value="">選択してください</option>
+          <option value="">${text.selectPlaceholder(f)}</option>
           {${optionsVar}.map((option) => (
             <option key={option.id} value={option.id}>{option.name}</option>
           ))}
         </select>
-        {errors.${f.name} && (
+${text.description(f)}        {errors.${f.name} && (
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.${f.name}}</p>
         )}
       </div>`;
@@ -838,20 +839,20 @@ className="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-
   if (f.enumValues && f.enumValues.length > 0) {
     return `      <div>
         <label htmlFor="${f.name}" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-          ${f.name}${!f.isOptional ? ' *' : ''}
+          ${text.label(f, f.name)}${!f.isOptional ? ' *' : ''}
         </label>
         <select
           id="${f.name}"
-          name="${f.name}"
+          name="${f.name}"${text.controlAttributes(f)}
           value={formData.${f.name}}
           onChange={(e) => setFormData({ ...formData, ${f.name}: e.target.value })}
           className="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 shadow-sm px-3 py-2 focus:border-blue-500 focus:ring-blue-500 dark:focus:border-blue-400 dark:focus:ring-blue-400"
           ${!f.isOptional ? 'required' : ''}
         >
-          <option value="">選択してください</option>
-${f.enumValues.map(v => `          <option value="${v}">${v}</option>`).join('\n')}
+          <option value="">${text.selectPlaceholder(f)}</option>
+${f.enumValues.map(v => `          <option value="${v}">${text.option(f, v)}</option>`).join('\n')}
         </select>
-        {errors.${f.name} && (
+${text.description(f)}        {errors.${f.name} && (
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.${f.name}}</p>
         )}
       </div>`;
@@ -863,15 +864,15 @@ ${f.enumValues.map(v => `          <option value="${v}">${v}</option>`).join('\n
         <input
           type="checkbox"
           id="${f.name}"
-          name="${f.name}"
+          name="${f.name}"${text.controlAttributes(f)}
           checked={formData.${f.name}}
           onChange={(e) => setFormData({ ...formData, ${f.name}: e.target.checked })}
           className="h-4 w-4 text-blue-600 dark:text-blue-400 focus:ring-blue-500 dark:focus:ring-blue-400 border border-gray-300 dark:border-gray-600 rounded"
         />
         <label htmlFor="${f.name}" className="ml-2 block text-sm text-gray-700 dark:text-gray-300">
-          ${f.name}
+          ${text.label(f, f.name)}
         </label>
-        {errors.${f.name} && (
+${text.description(f)}        {errors.${f.name} && (
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.${f.name}}</p>
         )}
       </div>`;
@@ -881,18 +882,18 @@ ${f.enumValues.map(v => `          <option value="${v}">${v}</option>`).join('\n
   if (isJsonField(f)) {
     return `      <div>
         <label htmlFor="${f.name}" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-          ${f.name}${!f.isOptional ? ' *' : ''} <span className="text-xs text-gray-500">(JSON)</span>
+          ${text.label(f, f.name)}${!f.isOptional ? ' *' : ''} <span className="text-xs text-gray-500">${text.jsx('jsonHint')}</span>
         </label>
         <textarea
           id="${f.name}"
-          name="${f.name}"
+          name="${f.name}"${text.controlAttributes(f, true)}
           rows={4}
           value={formData.${f.name}}
           onChange={(e) => setFormData({ ...formData, ${f.name}: e.target.value })}
           className="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 shadow-sm px-3 py-2 font-mono focus:border-blue-500 focus:ring-blue-500 dark:focus:border-blue-400 dark:focus:ring-blue-400"
           ${!f.isOptional ? 'required' : ''}
         />
-        {errors.${f.name} && (
+${text.description(f)}        {errors.${f.name} && (
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.${f.name}}</p>
         )}
       </div>`;
@@ -902,19 +903,19 @@ ${f.enumValues.map(v => `          <option value="${v}">${v}</option>`).join('\n
   if (f.isArray) {
     return `      <div>
         <label htmlFor="${f.name}" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-          ${f.name}${!f.isOptional ? ' *' : ''} <span className="text-xs text-gray-500">(カンマ区切りで入力)</span>
+          ${text.label(f, f.name)}${!f.isOptional ? ' *' : ''} <span className="text-xs text-gray-500">${text.jsx('arrayHint')}</span>
         </label>
         <input
           type="text"
           id="${f.name}"
-          name="${f.name}"
+          name="${f.name}"${text.controlAttributes(f)}
           value={formData.${f.name}}
           onChange={(e) => setFormData({ ...formData, ${f.name}: e.target.value })}
-          placeholder="例: item1, item2, item3"
+          ${text.arrayPlaceholder(f)}
           className="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 shadow-sm px-3 py-2 focus:border-blue-500 focus:ring-blue-500 dark:focus:border-blue-400 dark:focus:ring-blue-400"
           ${!f.isOptional ? 'required' : ''}
         />
-        {errors.${f.name} && (
+${text.description(f)}        {errors.${f.name} && (
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.${f.name}}</p>
         )}
       </div>`;
@@ -924,18 +925,18 @@ ${f.enumValues.map(v => `          <option value="${v}">${v}</option>`).join('\n
   if (f.type === 'number') {
     return `      <div>
         <label htmlFor="${f.name}" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-          ${f.name}${!f.isOptional ? ' *' : ''}
+          ${text.label(f, f.name)}${!f.isOptional ? ' *' : ''}
         </label>
         <input
           type="number"
           id="${f.name}"
-          name="${f.name}"
+          name="${f.name}"${text.controlAttributes(f, true)}
           value={formData.${f.name}}
           onChange={(e) => setFormData({ ...formData, ${f.name}: e.target.value })}
           className="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 shadow-sm px-3 py-2 focus:border-blue-500 focus:ring-blue-500 dark:focus:border-blue-400 dark:focus:ring-blue-400"
           ${!f.isOptional ? 'required' : ''}
         />
-        {errors.${f.name} && (
+${text.description(f)}        {errors.${f.name} && (
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.${f.name}}</p>
         )}
       </div>`;
@@ -945,18 +946,18 @@ ${f.enumValues.map(v => `          <option value="${v}">${v}</option>`).join('\n
   if (f.type === 'date') {
     return `      <div>
         <label htmlFor="${f.name}" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-          ${f.name}${!f.isOptional ? ' *' : ''}
+          ${text.label(f, f.name)}${!f.isOptional ? ' *' : ''}
         </label>
         <input
           type="date"
           id="${f.name}"
-          name="${f.name}"
+          name="${f.name}"${text.controlAttributes(f)}
           value={formData.${f.name}}
           onChange={(e) => setFormData({ ...formData, ${f.name}: e.target.value })}
           className="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 shadow-sm px-3 py-2 focus:border-blue-500 focus:ring-blue-500 dark:focus:border-blue-400 dark:focus:ring-blue-400"
           ${!f.isOptional ? 'required' : ''}
         />
-        {errors.${f.name} && (
+${text.description(f)}        {errors.${f.name} && (
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.${f.name}}</p>
         )}
       </div>`;
@@ -965,18 +966,18 @@ ${f.enumValues.map(v => `          <option value="${v}">${v}</option>`).join('\n
   // デフォルト: text input
   return `      <div>
         <label htmlFor="${f.name}" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-          ${f.name}${!f.isOptional ? ' *' : ''}
+          ${text.label(f, f.name)}${!f.isOptional ? ' *' : ''}
         </label>
         <input
           type="text"
           id="${f.name}"
-          name="${f.name}"
+          name="${f.name}"${text.controlAttributes(f, true)}
           value={formData.${f.name}}
           onChange={(e) => setFormData({ ...formData, ${f.name}: e.target.value })}
           className="mt-1 block w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 shadow-sm px-3 py-2 focus:border-blue-500 focus:ring-blue-500 dark:focus:border-blue-400 dark:focus:ring-blue-400"
           ${!f.isOptional ? 'required' : ''}
         />
-        {errors.${f.name} && (
+${text.description(f)}        {errors.${f.name} && (
           <p className="mt-1 text-sm text-red-600 dark:text-red-400">{errors.${f.name}}</p>
         )}
       </div>`;
@@ -988,14 +989,14 @@ ${f.enumValues.map(v => `          <option value="${v}">${v}</option>`).join('\n
           disabled={loading}
           className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded disabled:opacity-50"
         >
-          {loading ? 'Saving...' : isEdit ? 'Update' : 'Create'}
+          {loading ? ${text.js('saving')} : isEdit ? ${text.js('update')} : ${text.js('create')}}
         </button>
         <button
           type="button"
           onClick={() => router.push('/${toKebabCase(modelName)}')}
           className="bg-gray-300 hover:bg-gray-400 text-gray-800 px-4 py-2 rounded"
         >
-          Cancel
+          ${text.jsx('cancel')}
         </button>
       </div>
     </form>
@@ -1007,7 +1008,7 @@ ${f.enumValues.map(v => `          <option value="${v}">${v}</option>`).join('\n
 /**
  * 新規作成画面を生成
  */
-export function generateNewPage(model: ModelInfo, authOptions?: UIAuthOptions): string {
+export function generateNewPage(model: ModelInfo, authOptions?: UIAuthOptions, text = new CrudPageText(model)): string {
   const modelName = model.name;
   const modelKebab = toKebabCase(modelName);
   
@@ -1017,13 +1018,13 @@ export function generateNewPage(model: ModelInfo, authOptions?: UIAuthOptions): 
   const hasWriteRoles = hasAuth && writeRoles && writeRoles.length > 0;
   
   if (!hasAuth) {
-    return `import ${modelName}Form from '../_components/${modelName}Form';
+    return `import ${modelName}Form from '../_components/${modelName}Form';${text.header()}
 
 export default function New${modelName}Page() {
   return (
     <div className="container mx-auto px-4 py-8">
       <div className="max-w-2xl mx-auto">
-        <h1 className="text-3xl font-bold mb-6">Create New ${modelName}</h1>
+        <h1 className="text-3xl font-bold mb-6">${text.jsx('createTitle')}</h1>
         <div className="bg-white dark:bg-gray-800 shadow-md rounded-lg p-6">
           <${modelName}Form />
         </div>
@@ -1039,7 +1040,7 @@ export default function New${modelName}Page() {
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import ${modelName}Form from '../_components/${modelName}Form';
-import { useAuth } from '${authContextImport}';
+import { useAuth } from '${authContextImport}';${text.header()}
 
 export default function New${modelName}Page() {
   const router = useRouter();
@@ -1054,7 +1055,7 @@ ${hasWriteRoles ? `  const { hasAnyRole, loading } = useAuth();
   }, [loading, canWrite, router]);
 
   if (loading) {
-    return <div className="flex items-center justify-center min-h-screen"><div className="text-lg">Loading...</div></div>;
+    return <div className="flex items-center justify-center min-h-screen"><div className="text-lg">${text.jsx('loading')}</div></div>;
   }
 
   if (!canWrite) return null;
@@ -1062,7 +1063,7 @@ ${hasWriteRoles ? `  const { hasAnyRole, loading } = useAuth();
   return (
     <div className="container mx-auto px-4 py-8">
       <div className="max-w-2xl mx-auto">
-        <h1 className="text-3xl font-bold mb-6">Create New ${modelName}</h1>
+        <h1 className="text-3xl font-bold mb-6">${text.jsx('createTitle')}</h1>
         <div className="bg-white dark:bg-gray-800 shadow-md rounded-lg p-6">
           <${modelName}Form />
         </div>
@@ -1076,7 +1077,7 @@ ${hasWriteRoles ? `  const { hasAnyRole, loading } = useAuth();
 /**
  * 編集画面を生成
  */
-export function generateEditPage(model: ModelInfo, sharedPackageName: string, authOptions?: UIAuthOptions): string {
+export function generateEditPage(model: ModelInfo, sharedPackageName: string, authOptions?: UIAuthOptions, text = new CrudPageText(model)): string {
   const modelName = model.name;
   const modelCamel = getModelApiRoute(modelName);
   const modelKebab = toKebabCase(modelName);
@@ -1101,7 +1102,7 @@ import { useParams, useRouter } from 'next/navigation';
 import ${modelName}Form from '../../_components/${modelName}Form';
 import { z } from 'zod/v4';
 ${schemaImportLine}
-${hasAuth ? `import { useAuth } from '${authContextImport}';` : ''}
+${hasAuth ? `import { useAuth } from '${authContextImport}';` : ''}${text.header()}
 
 type ${modelName} = z.infer<typeof ${localSchemaName}>;
 
@@ -1137,7 +1138,7 @@ ${hasAuth ? `
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="text-lg">Loading...</div>
+        <div className="text-lg">${text.jsx('loading')}</div>
       </div>
     );
   }
@@ -1145,7 +1146,7 @@ ${hasAuth ? `
   if (!${modelCamel}) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="text-red-600">${modelName} not found</div>
+        <div className="text-red-600">${text.jsx('notFound')}</div>
       </div>
     );
   }
@@ -1153,7 +1154,7 @@ ${hasAuth ? `
   return (
     <div className="container mx-auto px-4 py-8">
       <div className="max-w-2xl mx-auto">
-        <h1 className="text-3xl font-bold mb-6">Edit ${modelName}</h1>
+        <h1 className="text-3xl font-bold mb-6">${text.jsx('editTitle')}</h1>
         <div className="bg-white dark:bg-gray-800 shadow-md rounded-lg p-6">
           <${modelName}Form initialData={${modelCamel}} isEdit={true} />
         </div>

@@ -26,6 +26,7 @@ import { addAuthCommand } from "../cli/commands/add-auth";
 import { buildGeneratedProjectDependencies, buildGeneratedProjectDevDependencies, buildSwallowKitConfigSource, createAzureFunctionsProject, createSharedPackage } from "../cli/commands/init";
 import { createReactBffProject, createReactProject } from "../core/project/react-project";
 import { buildBootstrapSeedPreparationScript } from "../core/project/bootstrap";
+import { CRUD_TEXT_DEFAULTS, CrudTextKey } from "../core/scaffold/ui-messages";
 import { BackendLanguage, FrontendFramework } from "../types";
 import { exerciseGeneratedReferenceFlow } from "./generated-reference-flow";
 
@@ -108,6 +109,8 @@ interface MatrixCase {
   /** init writes swallowkit.config.js; swallowkit.config.json is also supported and takes precedence. */
   configFormat?: "js" | "json";
   customUI?: boolean;
+  /** Application-owned lib/crud-messages.ts, complete or with missing entries. */
+  messages?: "complete" | "partial";
 }
 
 /** The contract: either a precise prerequisite error, or a project that compiles. */
@@ -158,6 +161,40 @@ for (const frontend of ['nextjs', 'react'] as const) {
     }
   }
 }
+
+for (const frontend of ["nextjs", "react"] as const) {
+  for (const auth of [setup("no-auth"), setup("legacy-external-token"), setup("named-swa")]) {
+    for (const customUI of [false, true]) {
+      CASES.push({
+        name: `${frontend}/typescript/${auth.id}/messages${customUI ? "+custom-ui" : ""}`,
+        frontend, backend: "typescript", auth, policy: auth.kind === "named" ? "named" : "none", customUI,
+        messages: customUI ? "partial" : "complete",
+      });
+    }
+  }
+}
+
+const crudMessagesSource = (complete: boolean) => `import type { ProbeItem } from '${SHARED}';
+import { defineCrudMessages } from './crud-messages-runtime';
+
+export const crudMessages = defineCrudMessages<{ ProbeItem: ProbeItem }>({
+  common: {
+${(Object.keys(CRUD_TEXT_DEFAULTS) as CrudTextKey[]).filter((key) => complete || key !== "cancel").map((key) => `    ${key}: '${key === "error" ? "エラー: {message}" : `文言 ${key}`}',`).join("\n")}
+  },
+  models: {
+    ProbeItem: {
+      name: '調査項目',
+      listTitle: '{name}の一覧',
+      fields: {
+        id: { label: 'ID' }, userId: { label: '利用者' }, title: { label: '題名', description: '一覧に出る名前', placeholder: '例: 週報', invalid: '題名を入力してください' },
+        tags: { label: 'タグ' }, score: { label: '点数' }, nested: { label: '詳細' },
+        createdAt: { label: '作成日時' }, updatedAt: { label: '更新日時' },
+        kind: { label: '種類', options: { a: '甲'${complete ? ", b: '乙'" : ""} } },
+      },
+    },
+  },
+});
+`;
 
 const MODEL_SOURCE = `import { z } from 'zod/v4';
 export const ProbeItem = z.object({
@@ -644,6 +681,7 @@ interface CaseResult {
   replanChanges?: string[];
   unchanged?: boolean;
   setupError?: string;
+  messageWarnings?: string[];
 }
 
 describe("generated project matrix", () => {
@@ -670,8 +708,10 @@ describe("generated project matrix", () => {
           }
           const policy = POLICIES[testCase.policy];
           write(path.join(root, "shared", "models", "probe-item.ts"), `${MODEL_SOURCE}${policy ? `export const authPolicy = ${policy};\n` : ""}`);
+          if (testCase.messages) write(path.join(root, "lib", "crud-messages.ts"), crudMessagesSource(testCase.messages === "complete"));
           const before = snapshotTree(root);
           const plan = await runMachine(["plan", "scaffold", "probe-item", "--skip-infra"]);
+          result.messageWarnings = plan.data?.warnings?.filter((warning: string) => warning.startsWith("ui-messages-missing"));
           result.planStatus = plan.status;
           if (!plan.ok) {
             result.errorCode = plan.error.code;
@@ -703,6 +743,44 @@ describe("generated project matrix", () => {
   afterAll(() => {
     process.chdir(originalCwd);
     if (!process.env.SWALLOWKIT_KEEP_MATRIX) fs.rmSync(workRoot, { recursive: true, force: true });
+  });
+
+  it.each(CASES.filter((testCase) => testCase.messages))("$name reports only missing text and never writes the dictionary", ({ name, messages }) => {
+    const { root, messageWarnings } = results.get(name)!;
+    if (messages === "complete") expect(messageWarnings).toEqual([]);
+    else expect(messageWarnings).toEqual([expect.stringMatching(/^ui-messages-missing: lib\/crud-messages\.ts has no text for ProbeItem: cancel, fields\.kind\.options\.b\. /)]);
+    expect(fs.readFileSync(path.join(root, "lib", "crud-messages.ts"), "utf8")).toBe(crudMessagesSource(messages === "complete"));
+  });
+
+  it("type-checks dictionary entries against the shared model", async () => {
+    const { root } = results.get("nextjs/typescript/no-auth/messages")!;
+    const file = path.join(root, "lib", "crud-messages.ts");
+    const source = fs.readFileSync(file, "utf8");
+    try {
+      for (const [entry, wrong, reported] of [["userId: {", "userID: {", "userID"], ["b: '乙'", "c: '乙'", "'c'"]]) {
+        fs.writeFileSync(file, source.replace(entry, wrong));
+        const errors = typecheck(path.join(root, "tsconfig.json"), path.join(root, "shared", "index.ts"));
+        expect(errors).toEqual([expect.stringContaining(reported)]);
+      }
+    } finally {
+      fs.writeFileSync(file, source);
+    }
+  }, 60_000);
+
+  it.each(["typescript", "csharp", "python"] as const)("blocks scaffold for an opted-out %s model before any write", async (backend) => {
+    const root = path.join(workRoot, `scaffold-opt-out-${backend}`, PROJECT);
+    await createSkeleton(root, "nextjs", backend, "js");
+    const previousCwd = process.cwd();
+    try {
+      process.chdir(root);
+      write(path.join(root, "shared", "models", "probe-item.ts"), `${MODEL_SOURCE}export const scaffold = false;\n`);
+      const before = snapshotTree(root);
+      const response = await runMachine(["plan", "scaffold", "probe-item", "--skip-infra"]);
+      expect(response).toMatchObject({ ok: false, status: "blocked", error: { code: "model-scaffold-disabled" } });
+      expect(snapshotTree(root)).toEqual(before);
+    } finally {
+      process.chdir(previousCwd);
+    }
   });
 
   it("blocks a Zod record model before writing generated consumer artifacts", async () => {
